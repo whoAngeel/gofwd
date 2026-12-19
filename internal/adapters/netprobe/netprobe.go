@@ -36,10 +36,13 @@ func (Prober) AnyFree(ctx context.Context) (forwarding.Port, error) {
 	if err != nil {
 		return 0, fmt.Errorf("listening on an OS-assigned port: %w", err)
 	}
-	defer l.Close()
-	tcp, ok := l.Addr().(*net.TCPAddr)
+	addr := l.Addr()
+	if err := l.Close(); err != nil {
+		return 0, fmt.Errorf("closing probe listener: %w", err)
+	}
+	tcp, ok := addr.(*net.TCPAddr)
 	if !ok {
-		return 0, fmt.Errorf("unexpected listener address type %T", l.Addr())
+		return 0, fmt.Errorf("unexpected listener address type %T", addr)
 	}
 	return forwarding.Port(tcp.Port), nil
 }

@@ -7,6 +7,7 @@ import (
 	"os"
 	"runtime/debug"
 	"syscall"
+	"time"
 
 	"charm.land/fang/v2"
 
@@ -18,6 +19,9 @@ import (
 	"github.com/whoAngeel/gofwd/internal/app"
 	"github.com/whoAngeel/gofwd/internal/discovery"
 )
+
+// lockTimeout bounds how long a command waits for another gofwd to finish.
+const lockTimeout = 10 * time.Second
 
 func main() {
 	if err := run(); err != nil {
@@ -33,6 +37,22 @@ func run() error {
 	}
 
 	store := state.NewJSONStore(statePath)
+
+	// Hold the state lock for the whole command so concurrent invocations
+	// cannot interleave their load-modify-save cycles.
+	lockCtx, cancel := context.WithTimeout(context.Background(), lockTimeout)
+	unlock, err := store.Lock(lockCtx)
+	cancel()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return err
+	}
+	defer func() {
+		if err := unlock(); err != nil {
+			fmt.Fprintln(os.Stderr, "warning:", err)
+		}
+	}()
+
 	prober := netprobe.New()
 	// Pass os.Stderr (an *os.File) directly, never a cobra/fang writer: the
 	// backgrounded `ssh -f` master inherits it, and a pipe would make
