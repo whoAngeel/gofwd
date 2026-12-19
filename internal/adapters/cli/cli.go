@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"charm.land/lipgloss/v2"
 	"github.com/spf13/cobra"
@@ -71,8 +72,13 @@ func dash(s string) string {
 	return s
 }
 
+// sshPort is hidden from scan output by default: tunneling SSH over SSH is
+// pointless and it is always present.
+const sshPort forwarding.Port = 22
+
 func newScanCmd(sc Scanner, th theme) *cobra.Command {
-	return &cobra.Command{
+	var all bool
+	cmd := &cobra.Command{
 		Use:   "scan <host>",
 		Short: "List listening TCP ports on a remote host",
 		Args:  cobra.ExactArgs(1),
@@ -81,6 +87,11 @@ func newScanCmd(sc Scanner, th theme) *cobra.Command {
 			entries, err := sc.Execute(cmd.Context(), host)
 			if err != nil {
 				return fmt.Errorf("scan: %w", err)
+			}
+			if !all {
+				entries = slices.DeleteFunc(entries, func(e app.ScanEntry) bool {
+					return e.Listener.Port == sshPort
+				})
 			}
 			out := cmd.OutOrStdout()
 			if len(entries) == 0 {
@@ -103,6 +114,8 @@ func newScanCmd(sc Scanner, th theme) *cobra.Command {
 			return th.renderScan(out, rows)
 		},
 	}
+	cmd.Flags().BoolVar(&all, "all", false, "also show the SSH port (22)")
+	return cmd
 }
 
 func newUpCmd(up Upper, op Opener, th theme) *cobra.Command {
