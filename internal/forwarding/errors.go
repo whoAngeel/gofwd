@@ -6,6 +6,8 @@ import "errors"
 var (
 	// ErrAliasTaken means an alias is already held by another key.
 	ErrAliasTaken = errors.New("alias already taken")
+	// ErrAmbiguousAlias means an alias matches entries on several hosts.
+	ErrAmbiguousAlias = errors.New("ambiguous alias")
 	// ErrUnknownTarget means a target could not be resolved.
 	ErrUnknownTarget = errors.New("unknown target")
 	// ErrInvalidHost means a host failed validation.

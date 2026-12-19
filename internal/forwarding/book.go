@@ -3,6 +3,7 @@ package forwarding
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -52,8 +53,8 @@ func (b *Book) Assign(k Key, local Port) error {
 	return nil
 }
 
-// SetAlias sets the alias of an existing entry. Aliases are unique across
-// the whole book.
+// SetAlias sets the alias of an existing entry. Aliases are unique per host:
+// the same alias may exist on different hosts.
 func (b *Book) SetAlias(k Key, a Alias) error {
 	if err := a.Validate(); err != nil {
 		return fmt.Errorf("setting alias on %s: %w", k, err)
@@ -63,7 +64,7 @@ func (b *Book) SetAlias(k Key, a Alias) error {
 		return fmt.Errorf("setting alias on %s: %w", k, ErrUnknownTarget)
 	}
 	for other, oe := range b.entries {
-		if other != k && oe.Alias == a {
+		if other != k && other.Host == k.Host && oe.Alias == a {
 			return fmt.Errorf("alias %q is held by %s: %w", string(a), other, ErrAliasTaken)
 		}
 	}
@@ -89,29 +90,56 @@ func (b *Book) Resolve(h Host, t Target) (Key, error) {
 	return Key{}, fmt.Errorf("empty target: %w", ErrUnknownTarget)
 }
 
-// ResolveAny resolves s, which is either an alias (looked up globally) or
-// "host:port".
+// ResolveAny resolves s, which is one of:
+//   - "host:port": an existing entry;
+//   - "host:alias": the entry holding that alias on host;
+//   - "alias": looked up across all hosts; it must match exactly one entry,
+//     otherwise ErrUnknownTarget (none) or ErrAmbiguousAlias (several hosts).
 func (b *Book) ResolveAny(s string) (Key, error) {
-	if strings.Contains(s, ":") {
-		k, err := ParseKey(s)
-		if err != nil {
-			return Key{}, err
+	if i := strings.LastIndex(s, ":"); i >= 0 {
+		if _, err := strconv.Atoi(s[i+1:]); err == nil {
+			k, err := ParseKey(s)
+			if err != nil {
+				return Key{}, err
+			}
+			if _, ok := b.entries[k]; !ok {
+				return Key{}, fmt.Errorf("%s: %w", k, ErrUnknownTarget)
+			}
+			return k, nil
 		}
-		if _, ok := b.entries[k]; !ok {
-			return Key{}, fmt.Errorf("%s: %w", k, ErrUnknownTarget)
+		h := Host(s[:i])
+		if err := h.Validate(); err != nil {
+			return Key{}, fmt.Errorf("target %q: %w", s, err)
 		}
-		return k, nil
+		a := Alias(s[i+1:])
+		if err := a.Validate(); err != nil {
+			return Key{}, fmt.Errorf("target %q: %w", s, err)
+		}
+		return b.Resolve(h, Target{Alias: a})
 	}
 	a := Alias(s)
 	if err := a.Validate(); err != nil {
 		return Key{}, fmt.Errorf("target %q: %w", s, err)
 	}
+	var matches []Key
 	for k, e := range b.entries {
 		if e.Alias == a {
-			return k, nil
+			matches = append(matches, k)
 		}
 	}
-	return Key{}, fmt.Errorf("alias %q: %w", s, ErrUnknownTarget)
+	switch len(matches) {
+	case 0:
+		return Key{}, fmt.Errorf("alias %q: %w", s, ErrUnknownTarget)
+	case 1:
+		return matches[0], nil
+	}
+	hosts := make([]string, 0, len(matches))
+	for _, k := range matches {
+		hosts = append(hosts, string(k.Host))
+	}
+	slices.Sort(hosts)
+	return Key{}, fmt.Errorf("alias %q exists on %s; use host:alias: %w",
+		s, strings.Join(hosts, ", "), ErrAmbiguousAlias)
 }
 
 // MarkActive flags k as active. Keys without an entry are ignored.
@@ -197,7 +225,11 @@ func (b *Book) Snapshot() Snapshot {
 // RestoreBook rebuilds a Book from a snapshot, validating everything.
 func RestoreBook(s Snapshot) (*Book, error) {
 	b := NewBook()
-	aliases := make(map[Alias]Key)
+	type hostAlias struct {
+		host  Host
+		alias Alias
+	}
+	aliases := make(map[hostAlias]Key)
 	for k, e := range s.Entries {
 		if err := b.Assign(k, e.Local); err != nil {
 			return nil, fmt.Errorf("restoring book: %w", err)
@@ -208,11 +240,12 @@ func RestoreBook(s Snapshot) (*Book, error) {
 		if err := e.Alias.Validate(); err != nil {
 			return nil, fmt.Errorf("restoring book: entry %s: %w", k, err)
 		}
-		if other, dup := aliases[e.Alias]; dup {
+		ha := hostAlias{host: k.Host, alias: e.Alias}
+		if other, dup := aliases[ha]; dup {
 			return nil, fmt.Errorf("restoring book: alias %q used by %s and %s: %w",
 				string(e.Alias), other, k, ErrAliasTaken)
 		}
-		aliases[e.Alias] = k
+		aliases[ha] = k
 		b.entries[k] = e
 	}
 	for _, k := range s.Active {

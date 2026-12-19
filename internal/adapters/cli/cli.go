@@ -127,6 +127,10 @@ free, otherwise a stable alternative that is remembered for next time.`,
 					fmt.Fprintf(stderr, "warning: local port %s busy for %s:%s, using %s (saved)\n",
 						r.PreviousLocal, m.Host, m.Remote, m.Local)
 				}
+				if r.Fallback {
+					fmt.Fprintf(stderr, "warning: local port %s busy for %s:%s, using %s (saved)\n",
+						m.Remote, m.Host, m.Remote, m.Local)
+				}
 			}
 			flushErr := tw.Flush()
 			if execErr != nil {
@@ -142,9 +146,10 @@ free, otherwise a stable alternative that is remembered for next time.`,
 
 func newLsCmd(l Lister) *cobra.Command {
 	return &cobra.Command{
-		Use:   "ls",
-		Short: "List active tunnels",
-		Args:  cobra.NoArgs,
+		Use:     "ls",
+		Aliases: []string{"list"},
+		Short:   "List active tunnels",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			tunnels, err := l.Execute(cmd.Context())
 			if err != nil {
@@ -172,9 +177,15 @@ func newLsCmd(l Lister) *cobra.Command {
 func newDownCmd(dn Downer) *cobra.Command {
 	var all bool
 	cmd := &cobra.Command{
-		Use:   "down [alias|host:port...]",
+		Use:   "down [alias|host:alias|host:port...]",
 		Short: "Close forwards",
+		Long: `Close forwards by alias, host:alias or host:port, or every active
+forward with --all.
+
+Aliases are unique per host. If an alias exists on several hosts, use
+host:alias to say which one to close.`,
 		Example: `  gofwd down db
+  gofwd down devvm:db
   gofwd down devvm:8080
   gofwd down --all`,
 		RunE: func(cmd *cobra.Command, args []string) error {

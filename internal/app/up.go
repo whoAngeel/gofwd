@@ -16,6 +16,10 @@ type UpResult struct {
 	Reassigned    bool
 	PreviousLocal forwarding.Port
 	AlreadyActive bool
+	// Fallback is true when a new mapping got a local port different from
+	// its remote port because that port was busy or reserved by another
+	// mapping.
+	Fallback bool
 }
 
 // Up opens forwards for a host.
@@ -117,6 +121,9 @@ func (u *Up) Execute(ctx context.Context, h forwarding.Host, rawTargets []string
 		if hasExisting && existing.Local != local {
 			res.Reassigned = true
 			res.PreviousLocal = existing.Local
+		}
+		if !hasExisting && local != key.Remote {
+			res.Fallback = true
 		}
 		results = append(results, res)
 	}
