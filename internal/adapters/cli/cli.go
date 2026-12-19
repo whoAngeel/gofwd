@@ -34,12 +34,22 @@ type Scanner interface {
 	Execute(ctx context.Context, h forwarding.Host) ([]app.ScanEntry, error)
 }
 
+// Opener opens a URL in the user's browser.
+type Opener interface {
+	Open(ctx context.Context, url string) error
+}
+
 // Deps holds the use cases the commands depend on.
 type Deps struct {
 	Up   Upper
 	Down Downer
 	List Lister
 	Scan Scanner
+	Open Opener
+}
+
+func localURL(p forwarding.Port) string {
+	return "http://localhost:" + p.String()
 }
 
 // NewRoot builds the gofwd command tree.
@@ -50,7 +60,7 @@ func NewRoot(d Deps) *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.AddCommand(newScanCmd(d.Scan), newUpCmd(d.Up), newLsCmd(d.List), newDownCmd(d.Down))
+	root.AddCommand(newScanCmd(d.Scan), newUpCmd(d.Up, d.Open),newLsCmd(d.List), newDownCmd(d.Down))
 	return root
 }
 
@@ -99,8 +109,9 @@ func newScanCmd(sc Scanner) *cobra.Command {
 	}
 }
 
-func newUpCmd(up Upper) *cobra.Command {
-	return &cobra.Command{
+func newUpCmd(up Upper, op Opener) *cobra.Command {
+	var open bool
+	cmd := &cobra.Command{
 		Use:   "up <host> <port|alias|port=alias>...",
 		Short: "Open forwards to remote ports",
 		Long: `Open forwards from local ports to remote ports on <host>.
@@ -108,7 +119,7 @@ func newUpCmd(up Upper) *cobra.Command {
 Each target is a remote port, an alias saved earlier, or port=alias to
 open a port and name it. The local port is the same as the remote one when
 free, otherwise a stable alternative that is remembered for next time.`,
-		Example: `  gofwd up devvm 8080 5432=db api`,
+		Example: "  gofwd up devvm 8080 5432=db api\n  gofwd up devvm 3000 --open",
 		Args:    cobra.MinimumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			host := forwarding.Host(args[0])
@@ -122,7 +133,8 @@ free, otherwise a stable alternative that is remembered for next time.`,
 					status = "already up"
 				}
 				m := r.Mapping
-				fmt.Fprintf(tw, "%s\t%s\t%s → %s\t%s\n", dash(string(m.Alias)), m.Host, m.Remote, m.Local, status)
+				fmt.Fprintf(tw, "%s\t%s\t%s → %s\t%s\t%s\n",
+					dash(string(m.Alias)), m.Host, m.Remote, m.Local, status, localURL(m.Local))
 				if r.Reassigned {
 					fmt.Fprintf(stderr, "warning: local port %s busy for %s:%s, using %s (saved)\n",
 						r.PreviousLocal, m.Host, m.Remote, m.Local)
@@ -133,6 +145,13 @@ free, otherwise a stable alternative that is remembered for next time.`,
 				}
 			}
 			flushErr := tw.Flush()
+			if open && op != nil {
+				for _, r := range results {
+					if err := op.Open(cmd.Context(), localURL(r.Mapping.Local)); err != nil {
+						fmt.Fprintf(stderr, "warning: %v\n", err)
+					}
+				}
+			}
 			if execErr != nil {
 				return execErr
 			}
@@ -142,6 +161,8 @@ free, otherwise a stable alternative that is remembered for next time.`,
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&open, "open", false, "open each forwarded port in the browser")
+	return cmd
 }
 
 func newLsCmd(l Lister) *cobra.Command {
@@ -161,10 +182,10 @@ func newLsCmd(l Lister) *cobra.Command {
 				return err
 			}
 			tw := newTabWriter(out)
-			fmt.Fprintln(tw, "ALIAS\tHOST\tREMOTE → LOCAL\tSTATUS")
+			fmt.Fprintln(tw, "ALIAS\tHOST\tREMOTE → LOCAL\tSTATUS\tURL")
 			for _, t := range tunnels {
-				fmt.Fprintf(tw, "%s\t%s\t%s → %s\t%s\n",
-					dash(string(t.Alias)), t.Host, t.Remote, t.Local, t.Status.String())
+				fmt.Fprintf(tw, "%s\t%s\t%s → %s\t%s\t%s\n",
+					dash(string(t.Alias)), t.Host, t.Remote, t.Local, t.Status.String(), localURL(t.Local))
 			}
 			if err := tw.Flush(); err != nil {
 				return fmt.Errorf("writing ls output: %w", err)

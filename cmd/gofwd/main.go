@@ -10,6 +10,7 @@ import (
 
 	"charm.land/fang/v2"
 
+	"github.com/whoAngeel/gofwd/internal/adapters/browser"
 	"github.com/whoAngeel/gofwd/internal/adapters/cli"
 	"github.com/whoAngeel/gofwd/internal/adapters/netprobe"
 	"github.com/whoAngeel/gofwd/internal/adapters/sshexec"
@@ -44,6 +45,7 @@ func run() error {
 		Down: app.NewDown(store, sshClient),
 		List: app.NewList(store, sshClient, prober),
 		Scan: app.NewScan(scanner, store),
+		Open: browser.New(),
 	}
 
 	return fang.Execute(
@@ -54,8 +56,16 @@ func run() error {
 	)
 }
 
-// version reports the module version embedded at build time, or "dev".
+// buildVersion is set at link time by GoReleaser (-X main.buildVersion=...).
+// It is never written at runtime.
+var buildVersion string
+
+// version reports the release version: the linker-injected value, else the
+// module version embedded by `go install ...@vX.Y.Z`, else "dev".
 func version() string {
+	if buildVersion != "" {
+		return buildVersion
+	}
 	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
 		return info.Main.Version
 	}
