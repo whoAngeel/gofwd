@@ -4,11 +4,11 @@ go 1.27.4
 
 require (
 	charm.land/fang/v2 v2.1.0
+	charm.land/lipgloss/v2 v2.1.1
 	github.com/spf13/cobra v1.10.2
 )
 
 require (
-	charm.land/lipgloss/v2 v2.1.1 // indirect
 	charm.land/tone v0.2.0 // indirect
 	github.com/charmbracelet/colorprofile v0.4.3 // indirect
 	github.com/charmbracelet/ultraviolet v0.0.0-20261204153200-39a299002c94 // indirect

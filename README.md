@@ -1,1 +1,157 @@
 # gofwd
+
+Named, stable local ports for services on your remote dev VM, with SSH tunnels managed for you.
+
+<img src="./demo.gif" alt="gofwd demo" width="700">
+
+## Why
+
+You run services on a remote dev VM and reach them with:
+
+```sh
+ssh -N -L 8080:localhost:8080 devvm
+```
+
+Then the usual pain shows up:
+
+- You have to remember (or re-type) that command for every port.
+- The local port is already taken, so you pick another one and lose track of it.
+- Ports change between sessions, which breaks bookmarks, `.env` files and OAuth callbacks.
+- Hung tunnels pile up in the background.
+
+`gofwd` gives each remote port a stable local port (and optionally a name), opens the tunnels over a single SSH connection per host, and remembers everything for next time.
+
+## Features
+
+- Scans remote listening TCP ports, with the process name when visible.
+- Stable local ports: the same as the remote port if free, otherwise remote + 10000, otherwise one picked by the OS. The choice is persisted and reused, and `gofwd` warns when it has to fall back.
+- Per-host aliases (`5432=db`) so you can say `gofwd down db` instead of remembering numbers.
+- One SSH ControlMaster connection per host, shared by all its tunnels.
+- Respects `~/.ssh/config`: hosts, users, keys, ProxyJump and ssh-agent all work as usual.
+- Nothing is installed on the remote.
+- Tunnels are bound to `127.0.0.1` only.
+- Prints a clickable `http://localhost:<port>` URL; `--open` opens it in your browser.
+
+## Install
+
+With Go:
+
+```sh
+go install github.com/whoAngeel/gofwd/cmd/gofwd@latest
+```
+
+Make sure `$(go env GOPATH)/bin` is on your `PATH`, e.g. add this to `~/.zshrc`:
+
+```sh
+export PATH="$PATH:$(go env GOPATH)/bin"
+```
+
+Or grab a prebuilt binary from [GitHub Releases](https://github.com/whoAngeel/gofwd/releases) (linux/darwin, amd64/arm64):
+
+```sh
+# Linux, amd64
+curl -fsSL https://github.com/whoAngeel/gofwd/releases/latest/download/gofwd_linux_amd64.tar.gz \
+  | tar xz -C ~/.local/bin gofwd
+
+# macOS, Apple Silicon
+curl -fsSL https://github.com/whoAngeel/gofwd/releases/latest/download/gofwd_darwin_arm64.tar.gz \
+  | tar xz -C ~/.local/bin gofwd
+```
+
+Replace `<os>_<arch>` (`linux`/`darwin`, `amd64`/`arm64`) as needed, and make sure the target directory is on your `PATH`.
+
+**Updating:** rerun the same command.
+
+## Usage
+
+Hosts are anything `ssh` understands: a name from `~/.ssh/config` or `user@host`. The examples below use a host called `devvm`.
+
+```sh
+# See what's listening on the remote
+gofwd scan devvm
+
+# Forward port 8080, and port 5432 under the alias "db"
+gofwd up devvm 8080 5432=db
+
+# Forward port 3000 as "web" and open it in the browser
+gofwd up devvm 3000=web --open
+
+# List tunnels (also: gofwd list)
+gofwd ls
+
+# Close forwards
+gofwd down db
+gofwd down devvm:web
+gofwd down devvm:8080
+gofwd down --all
+```
+
+Sample `gofwd ls` output:
+
+```
+ALIAS  HOST    REMOTE → LOCAL  STATUS  URL
+-      devvm   8080 → 8080     up      http://localhost:8080
+db     devvm   5432 → 5432     up      http://localhost:5432
+web    devvm   3000 → 13000    up      http://localhost:13000
+```
+
+### Targets
+
+`gofwd up <host> <target>...` accepts three forms:
+
+| Target       | Meaning                                              |
+| ------------ | ---------------------------------------------------- |
+| `8080`       | Forward remote port 8080                             |
+| `db`         | Forward the port previously saved under alias `db`   |
+| `5432=db`    | Forward port 5432 and name it `db`                   |
+
+Aliases are lowercase letters, digits, `-` and `_` (1–32 characters, starting with a letter or digit). They are unique per host. `gofwd down` accepts `alias`, `host:alias` or `host:port`; if the same alias exists on several hosts, use `host:alias` to say which one.
+
+## How it works
+
+`gofwd` drives your system `ssh` binary. For each host it starts one master connection (`-M`, with `ControlMaster`/`ControlPersist`) and adds or removes forwards on it with `ssh -O forward` and `ssh -O cancel`. `ssh -O check` tells whether the master is alive, and `ssh -O exit` shuts it down.
+
+Master sockets live in `$XDG_RUNTIME_DIR/gofwd`, or in a per-user directory under the OS temp dir when that variable is unset.
+
+State is kept in `$XDG_STATE_HOME/gofwd/state.json` (falling back to `~/.local/state/gofwd/state.json`). It remembers which local port each remote port got, its alias, and which tunnels are active:
+
+```json
+{
+  "version": 1,
+  "mappings": {
+    "devvm:5432": { "local": 5432, "alias": "db" },
+    "devvm:3000": { "local": 13000, "alias": "web" }
+  },
+  "active": ["devvm:5432", "devvm:3000"]
+}
+```
+
+`gofwd scan` runs `ss -tlnpH` on the remote, falling back to `netstat -tlnp` and then `lsof -nP -iTCP -sTCP:LISTEN`, and uses the first one that works.
+
+In `gofwd ls`, the `STATUS` column is `up` when the tunnel is live. `stale` means it is recorded as active but is no longer live (for example, the SSH connection dropped).
+
+## Requirements
+
+- OpenSSH client on your machine.
+- A remote Linux host with `ss`, `netstat` or `lsof` (all standard).
+
+## Limitations
+
+- Process names are only visible for processes owned by your remote user (`gofwd` doesn't use sudo).
+- Stale tunnels are detected but not reconnected automatically yet.
+
+## Roadmap
+
+- TUI (Bubble Tea)
+- Auto-reconnect
+- Clickable OSC 8 links
+- Native Go SSH backend
+- Homebrew tap
+
+## Built with
+
+[Cobra](https://github.com/spf13/cobra) and [Fang](https://github.com/charmbracelet/fang).
+
+## License
+
+TBD

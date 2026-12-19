@@ -5,9 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"text/tabwriter"
 
+	"charm.land/lipgloss/v2"
 	"github.com/spf13/cobra"
 
 	"github.com/whoAngeel/gofwd/internal/app"
@@ -60,12 +59,9 @@ func NewRoot(d Deps) *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.AddCommand(newScanCmd(d.Scan), newUpCmd(d.Up, d.Open),newLsCmd(d.List), newDownCmd(d.Down))
+	th := newTheme()
+	root.AddCommand(newScanCmd(d.Scan, th), newUpCmd(d.Up, d.Open, th), newLsCmd(d.List, th), newDownCmd(d.Down, th))
 	return root
-}
-
-func newTabWriter(w io.Writer) *tabwriter.Writer {
-	return tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 }
 
 func dash(s string) string {
@@ -75,7 +71,7 @@ func dash(s string) string {
 	return s
 }
 
-func newScanCmd(sc Scanner) *cobra.Command {
+func newScanCmd(sc Scanner, th theme) *cobra.Command {
 	return &cobra.Command{
 		Use:   "scan <host>",
 		Short: "List listening TCP ports on a remote host",
@@ -88,28 +84,28 @@ func newScanCmd(sc Scanner) *cobra.Command {
 			}
 			out := cmd.OutOrStdout()
 			if len(entries) == 0 {
-				_, err := fmt.Fprintf(out, "no listening TCP ports found on %s\n", host)
-				return err
+				return th.printEmpty(out, fmt.Sprintf("no listening TCP ports found on %s", host))
 			}
-			tw := newTabWriter(out)
-			fmt.Fprintln(tw, "PORT\tPROCESS\tLOCAL\tALIAS")
+			rows := make([]scanRow, 0, len(entries))
 			for _, e := range entries {
 				local, alias := "-", "-"
 				if e.Mapping != nil {
 					local = e.Mapping.Local.String()
 					alias = dash(string(e.Mapping.Alias))
 				}
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", e.Listener.Port, dash(e.Listener.Process), local, alias)
+				rows = append(rows, scanRow{
+					port:    e.Listener.Port.String(),
+					process: dash(e.Listener.Process),
+					local:   local,
+					alias:   alias,
+				})
 			}
-			if err := tw.Flush(); err != nil {
-				return fmt.Errorf("writing scan output: %w", err)
-			}
-			return nil
+			return th.renderScan(out, rows)
 		},
 	}
 }
 
-func newUpCmd(up Upper, op Opener) *cobra.Command {
+func newUpCmd(up Upper, op Opener, th theme) *cobra.Command {
 	var open bool
 	cmd := &cobra.Command{
 		Use:   "up <host> <port|alias|port=alias>...",
@@ -125,30 +121,38 @@ free, otherwise a stable alternative that is remembered for next time.`,
 			host := forwarding.Host(args[0])
 			results, execErr := up.Execute(cmd.Context(), host, args[1:])
 
-			tw := newTabWriter(cmd.OutOrStdout())
 			stderr := cmd.ErrOrStderr()
+			rows := make([]tunnelRow, 0, len(results))
 			for _, r := range results {
 				status := "up"
 				if r.AlreadyActive {
 					status = "already up"
 				}
 				m := r.Mapping
-				fmt.Fprintf(tw, "%s\t%s\t%s → %s\t%s\t%s\n",
-					dash(string(m.Alias)), m.Host, m.Remote, m.Local, status, localURL(m.Local))
+				rows = append(rows, tunnelRow{
+					alias:  dash(string(m.Alias)),
+					host:   string(m.Host),
+					ports:  fmt.Sprintf("%s → %s", m.Remote, m.Local),
+					status: status,
+					url:    localURL(m.Local),
+				})
 				if r.Reassigned {
-					fmt.Fprintf(stderr, "warning: local port %s busy for %s:%s, using %s (saved)\n",
-						r.PreviousLocal, m.Host, m.Remote, m.Local)
+					th.printWarning(stderr, fmt.Sprintf("local port %s busy for %s:%s, using %s (saved)",
+						r.PreviousLocal, m.Host, m.Remote, m.Local))
 				}
 				if r.Fallback {
-					fmt.Fprintf(stderr, "warning: local port %s busy for %s:%s, using %s (saved)\n",
-						m.Remote, m.Host, m.Remote, m.Local)
+					th.printWarning(stderr, fmt.Sprintf("local port %s busy for %s:%s, using %s (saved)",
+						m.Remote, m.Host, m.Remote, m.Local))
 				}
 			}
-			flushErr := tw.Flush()
+			var flushErr error
+			if len(rows) > 0 {
+				flushErr = th.renderTunnels(cmd.OutOrStdout(), rows)
+			}
 			if open && op != nil {
 				for _, r := range results {
 					if err := op.Open(cmd.Context(), localURL(r.Mapping.Local)); err != nil {
-						fmt.Fprintf(stderr, "warning: %v\n", err)
+						th.printWarning(stderr, err.Error())
 					}
 				}
 			}
@@ -156,7 +160,7 @@ free, otherwise a stable alternative that is remembered for next time.`,
 				return execErr
 			}
 			if flushErr != nil {
-				return fmt.Errorf("writing up output: %w", flushErr)
+				return flushErr
 			}
 			return nil
 		},
@@ -165,7 +169,7 @@ free, otherwise a stable alternative that is remembered for next time.`,
 	return cmd
 }
 
-func newLsCmd(l Lister) *cobra.Command {
+func newLsCmd(l Lister, th theme) *cobra.Command {
 	return &cobra.Command{
 		Use:     "ls",
 		Aliases: []string{"list"},
@@ -178,24 +182,24 @@ func newLsCmd(l Lister) *cobra.Command {
 			}
 			out := cmd.OutOrStdout()
 			if len(tunnels) == 0 {
-				_, err := fmt.Fprintln(out, "no active tunnels")
-				return err
+				return th.printEmpty(out, "no active tunnels")
 			}
-			tw := newTabWriter(out)
-			fmt.Fprintln(tw, "ALIAS\tHOST\tREMOTE → LOCAL\tSTATUS\tURL")
+			rows := make([]tunnelRow, 0, len(tunnels))
 			for _, t := range tunnels {
-				fmt.Fprintf(tw, "%s\t%s\t%s → %s\t%s\t%s\n",
-					dash(string(t.Alias)), t.Host, t.Remote, t.Local, t.Status.String(), localURL(t.Local))
+				rows = append(rows, tunnelRow{
+					alias:  dash(string(t.Alias)),
+					host:   string(t.Host),
+					ports:  fmt.Sprintf("%s → %s", t.Remote, t.Local),
+					status: t.Status.String(),
+					url:    localURL(t.Local),
+				})
 			}
-			if err := tw.Flush(); err != nil {
-				return fmt.Errorf("writing ls output: %w", err)
-			}
-			return nil
+			return th.renderTunnels(out, rows)
 		},
 	}
 }
 
-func newDownCmd(dn Downer) *cobra.Command {
+func newDownCmd(dn Downer, th theme) *cobra.Command {
 	var all bool
 	cmd := &cobra.Command{
 		Use:   "down [alias|host:alias|host:port...]",
@@ -224,7 +228,8 @@ host:alias to say which one to close.`,
 				if name == "" {
 					name = m.Key().String()
 				}
-				fmt.Fprintf(out, "closed %s (%s:%s → %s)\n", name, m.Host, m.Remote, m.Local)
+				_, _ = lipgloss.Fprintf(out, "%s %s (%s:%s → %s)\n",
+					th.good.Render("closed"), th.alias.Render(name), m.Host, m.Remote, m.Local)
 			}
 			return execErr
 		},
