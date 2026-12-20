@@ -74,6 +74,23 @@ func (f *fakeStore) Save(_ context.Context, b *forwarding.Book) error {
 	return nil
 }
 
+// Update mirrors the real store: load, apply fn, save only when fn succeeds
+// and the book actually changed.
+func (f *fakeStore) Update(ctx context.Context, fn func(*forwarding.Book) error) error {
+	b, err := f.Load(ctx)
+	if err != nil {
+		return err
+	}
+	before := b.Snapshot()
+	if err := fn(b); err != nil {
+		return err
+	}
+	if b.Snapshot().Equal(before) {
+		return nil
+	}
+	return f.Save(ctx, b)
+}
+
 // fakeTunneler is an in-memory ports.Tunneler.
 type fakeTunneler struct {
 	alive      map[forwarding.Host]bool

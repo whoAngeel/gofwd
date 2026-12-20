@@ -2,6 +2,7 @@ package forwarding
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -152,6 +153,13 @@ func (b *Book) MarkActive(k Key) {
 // MarkInactive clears the active flag of k.
 func (b *Book) MarkInactive(k Key) { delete(b.active, k) }
 
+// Remove deletes the entry of k together with its active flag. It is a no-op
+// when k is unknown.
+func (b *Book) Remove(k Key) {
+	delete(b.entries, k)
+	delete(b.active, k)
+}
+
 // IsActive reports whether k is active.
 func (b *Book) IsActive(k Key) bool {
 	_, ok := b.active[k]
@@ -220,6 +228,12 @@ func (b *Book) Snapshot() Snapshot {
 	}
 	slices.SortFunc(s.Active, compareKeys)
 	return s
+}
+
+// Equal reports whether two snapshots hold the same entries and active keys.
+// Active keys are compared in order; Snapshot always returns them sorted.
+func (s Snapshot) Equal(o Snapshot) bool {
+	return maps.Equal(s.Entries, o.Entries) && slices.Equal(s.Active, o.Active)
 }
 
 // RestoreBook rebuilds a Book from a snapshot, validating everything.

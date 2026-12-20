@@ -18,4 +18,6 @@ var (
 	ErrInvalidAlias = errors.New("invalid alias")
 	// ErrNoTargets means no targets were given.
 	ErrNoTargets = errors.New("no targets given")
+	// ErrActive means the operation needs the forward to be inactive.
+	ErrActive = errors.New("forward is active")
 )

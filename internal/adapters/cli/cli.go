@@ -46,6 +46,10 @@ type Deps struct {
 	List Lister
 	Scan Scanner
 	Open Opener
+
+	Restore Restorer
+	Alias   Aliaser
+	Forget  Forgetter
 }
 
 func localURL(p forwarding.Port) string {
@@ -61,7 +65,10 @@ func NewRoot(d Deps) *cobra.Command {
 		SilenceErrors: true,
 	}
 	th := newTheme()
-	root.AddCommand(newScanCmd(d.Scan, th), newUpCmd(d.Up, d.Open, th), newLsCmd(d.List, th), newDownCmd(d.Down, th))
+	root.AddCommand(
+		newScanCmd(d.Scan, th), newUpCmd(d.Up, d.Open, th), newLsCmd(d.List, th), newDownCmd(d.Down, th),
+		newRestoreCmd(d.Restore, th), newAliasCmd(d.Alias, th), newForgetCmd(d.Forget, th),
+	)
 	return root
 }
 

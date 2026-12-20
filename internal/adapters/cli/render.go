@@ -115,9 +115,9 @@ func (t theme) renderTunnels(w io.Writer, rows []tunnelRow) error {
 			return t.placeholder(r.alias, t.alias)
 		case 3:
 			switch r.status {
-			case "up", "already up":
+			case "up", "already up", "restored":
 				return t.cell.Inherit(t.good)
-			case "stale":
+			case "stale", "reassigned":
 				return t.cell.Inherit(t.stale)
 			}
 		case 4:

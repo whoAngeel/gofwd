@@ -9,12 +9,17 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/whoAngeel/gofwd/internal/forwarding"
 	"github.com/whoAngeel/gofwd/internal/ports"
 )
 
-const stateVersion = 1
+const (
+	stateVersion = 1
+	// lockTimeout bounds how long Update waits for another gofwd to finish.
+	lockTimeout = 10 * time.Second
+)
 
 type dtoEntry struct {
 	Local int    `json:"local"`
@@ -89,6 +94,36 @@ func (s *JSONStore) Load(ctx context.Context) (*forwarding.Book, error) {
 		return nil, fmt.Errorf("state %s: %w", s.path, err)
 	}
 	return b, nil
+}
+
+// Update locks the state, loads the book, applies fn and saves the result
+// (only if fn returns nil), then unlocks. Waiting for the lock is bounded by
+// lockTimeout.
+func (s *JSONStore) Update(ctx context.Context, fn func(*forwarding.Book) error) (err error) {
+	lockCtx, cancel := context.WithTimeout(ctx, lockTimeout)
+	unlock, lerr := s.Lock(lockCtx)
+	cancel()
+	if lerr != nil {
+		return lerr
+	}
+	defer func() {
+		if uerr := unlock(); uerr != nil {
+			err = errors.Join(err, uerr)
+		}
+	}()
+
+	b, err := s.Load(ctx)
+	if err != nil {
+		return err
+	}
+	before := b.Snapshot()
+	if err := fn(b); err != nil {
+		return err
+	}
+	if b.Snapshot().Equal(before) {
+		return nil // nothing changed: don't rewrite the file
+	}
+	return s.Save(ctx, b)
 }
 
 // Save writes the book atomically (temp file + rename).

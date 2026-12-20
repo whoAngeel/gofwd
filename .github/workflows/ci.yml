@@ -22,6 +22,21 @@ jobs:
       - name: test
         run: go test -race ./...
 
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: install openssh
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openssh-server openssh-client
+          sudo mkdir -p /run/sshd
+      - name: integration tests
+        run: go test -race -tags integration ./internal/adapters/sshexec/...
+
   lint:
     runs-on: ubuntu-latest
     steps:

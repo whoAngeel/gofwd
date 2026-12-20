@@ -26,6 +26,16 @@ type Client struct {
 	socketDir string
 	stdin     io.Reader
 	stderr    io.Writer
+	sshArgs   []string
+}
+
+// Option configures a Client.
+type Option func(*Client)
+
+// WithSSHArgs adds extra arguments (for example "-F", "path") placed right
+// after the ssh binary in every invocation.
+func WithSSHArgs(args ...string) Option {
+	return func(c *Client) { c.sshArgs = append(c.sshArgs, args...) }
 }
 
 var (
@@ -35,8 +45,12 @@ var (
 
 // New returns a Client. stdin and stderr are passed straight to ssh when it
 // starts a master so the user can answer passphrase and host-key prompts.
-func New(socketDir string, stdin io.Reader, stderr io.Writer) *Client {
-	return &Client{sshPath: "ssh", socketDir: socketDir, stdin: stdin, stderr: stderr}
+func New(socketDir string, stdin io.Reader, stderr io.Writer, opts ...Option) *Client {
+	c := &Client{sshPath: "ssh", socketDir: socketDir, stdin: stdin, stderr: stderr}
+	for _, opt := range opts {
+		opt(c)
+	}
+	return c
 }
 
 // DefaultSocketDir returns $XDG_RUNTIME_DIR/gofwd, or a per-user directory
@@ -55,7 +69,10 @@ func (c *Client) socketPath(h forwarding.Host) string {
 }
 
 func (c *Client) command(ctx context.Context, args ...string) *exec.Cmd {
-	return exec.CommandContext(ctx, c.sshPath, args...)
+	all := make([]string, 0, len(c.sshArgs)+len(args))
+	all = append(all, c.sshArgs...)
+	all = append(all, args...)
+	return exec.CommandContext(ctx, c.sshPath, all...)
 }
 
 func (c *Client) controlArgs(h forwarding.Host, op string) []string {
@@ -112,6 +129,7 @@ func (c *Client) ensureMaster(ctx context.Context, h forwarding.Host) error {
 		"-o", "ExitOnForwardFailure=yes",
 		"-o", "ServerAliveInterval=15",
 		"-o", "ServerAliveCountMax=3",
+		"-o", "ConnectTimeout=10",
 		"--", string(h),
 	}
 	cmd := c.command(ctx, args...)
@@ -193,6 +211,7 @@ func (c *Client) Run(ctx context.Context, h forwarding.Host, cmd string) (string
 	}
 	args := []string{
 		"-o", "ControlMaster=no",
+		"-o", "ConnectTimeout=10",
 		"-o", "ControlPath=" + c.socketPath(h),
 		"--", string(h), cmd,
 	}

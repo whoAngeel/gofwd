@@ -84,6 +84,18 @@ gofwd down db
 gofwd down devvm:web
 gofwd down devvm:8080
 gofwd down --all
+
+# Re-establish active tunnels that went stale (all hosts, or only devvm)
+gofwd restore
+gofwd restore devvm
+
+# Keep watching and restore tunnels as they break (Ctrl+C to stop)
+gofwd restore --watch --interval 30s
+
+# Rename an alias, or drop a saved forward (--force closes it first if active)
+gofwd alias db postgres
+gofwd forget devvm:web
+gofwd forget devvm:8080 --force
 ```
 
 Sample `gofwd ls` output:
@@ -138,7 +150,7 @@ In `gofwd ls`, the `STATUS` column is `up` when the tunnel is live. `stale` mean
 ## Limitations
 
 - Process names are only visible for processes owned by your remote user (`gofwd` doesn't use sudo).
-- Stale tunnels are detected but not reconnected automatically yet.
+- Stale tunnels are not reconnected on their own: run `gofwd restore`, or keep `gofwd restore --watch` running. If another process took a tunnel's local port, `restore` picks a new one and warns. `--interval` must be at least 1s.
 
 ## Roadmap
 

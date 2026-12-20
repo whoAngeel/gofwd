@@ -37,11 +37,7 @@ func (l *List) Execute(ctx context.Context) ([]forwarding.Tunnel, error) {
 			}
 			alive[m.Host] = a
 		}
-		status := forwarding.StatusStale
-		if a && !l.prober.IsFree(ctx, m.Local) {
-			status = forwarding.StatusUp
-		}
-		out = append(out, forwarding.Tunnel{PortMapping: m, Status: status})
+		out = append(out, forwarding.Tunnel{PortMapping: m, Status: detectStatus(ctx, l.prober, a, m.Local)})
 	}
 	return out, nil
 }

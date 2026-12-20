@@ -7,7 +7,6 @@ import (
 	"os"
 	"runtime/debug"
 	"syscall"
-	"time"
 
 	"charm.land/fang/v2"
 
@@ -19,9 +18,6 @@ import (
 	"github.com/whoAngeel/gofwd/internal/app"
 	"github.com/whoAngeel/gofwd/internal/discovery"
 )
-
-// lockTimeout bounds how long a command waits for another gofwd to finish.
-const lockTimeout = 10 * time.Second
 
 func main() {
 	if err := run(); err != nil {
@@ -36,22 +32,9 @@ func run() error {
 		return err
 	}
 
+	// Mutations lock the state per operation (store.Update), so long-running
+	// commands such as `restore --watch` do not block other gofwd commands.
 	store := state.NewJSONStore(statePath)
-
-	// Hold the state lock for the whole command so concurrent invocations
-	// cannot interleave their load-modify-save cycles.
-	lockCtx, cancel := context.WithTimeout(context.Background(), lockTimeout)
-	unlock, err := store.Lock(lockCtx)
-	cancel()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
-		return err
-	}
-	defer func() {
-		if err := unlock(); err != nil {
-			fmt.Fprintln(os.Stderr, "warning:", err)
-		}
-	}()
 
 	prober := netprobe.New()
 	// Pass os.Stderr (an *os.File) directly, never a cobra/fang writer: the
@@ -66,6 +49,10 @@ func run() error {
 		List: app.NewList(store, sshClient, prober),
 		Scan: app.NewScan(scanner, store),
 		Open: browser.New(),
+
+		Restore: app.NewRestore(store, sshClient, prober),
+		Alias:   app.NewAlias(store),
+		Forget:  app.NewForget(store, sshClient),
 	}
 
 	return fang.Execute(

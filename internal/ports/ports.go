@@ -34,8 +34,12 @@ type RemoteScanner interface {
 
 // StateStore persists the Book.
 type StateStore interface {
+	// Load reads the book without locking; it never observes a partial write.
 	Load(ctx context.Context) (*forwarding.Book, error)
 	Save(ctx context.Context, b *forwarding.Book) error
+	// Update atomically loads the book, applies fn and saves it, holding the
+	// state lock throughout. The book is saved only when fn returns nil.
+	Update(ctx context.Context, fn func(*forwarding.Book) error) error
 }
 
 // PortProber checks local port availability.

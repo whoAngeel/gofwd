@@ -45,111 +45,88 @@ func (u *Up) Execute(ctx context.Context, h forwarding.Host, rawTargets []string
 	if len(rawTargets) == 0 {
 		return nil, forwarding.ErrNoTargets
 	}
-	book, err := u.store.Load(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("loading state: %w", err)
-	}
 
 	var (
 		results []UpResult
 		errs    []error
-		changed bool
 	)
-	for _, raw := range rawTargets {
-		t, err := forwarding.ParseTarget(raw)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		key, err := book.Resolve(h, t)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-
-		if book.IsActive(key) {
-			alive, err := u.tunneler.Alive(ctx, h)
+	updateErr := u.store.Update(ctx, func(book *forwarding.Book) error {
+		for _, raw := range rawTargets {
+			res, err := u.openOne(ctx, book, h, raw)
 			if err != nil {
-				errs = append(errs, fmt.Errorf("checking %s: %w", h, err))
-				continue
-			}
-			if alive {
-				if t.Alias != "" {
-					if err := book.SetAlias(key, t.Alias); err != nil {
-						errs = append(errs, err)
-					} else {
-						changed = true
-					}
-				}
-				m, _ := book.Mapping(key)
-				results = append(results, UpResult{Mapping: m, AlreadyActive: true})
-				continue
-			}
-		}
-
-		existing, hasExisting := book.Mapping(key)
-		local, err := u.chooseLocal(ctx, book, key, existing, hasExisting)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("choosing local port for %s: %w", key, err))
-			continue
-		}
-
-		alias := existing.Alias
-		if t.Alias != "" {
-			alias = t.Alias
-		}
-		m := forwarding.PortMapping{Host: key.Host, Remote: key.Remote, Local: local, Alias: alias}
-		if err := u.tunneler.Forward(ctx, m); err != nil {
-			errs = append(errs, fmt.Errorf("forwarding %s: %w", key, err))
-			continue
-		}
-
-		changed = true
-		if err := book.Assign(key, local); err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		if t.Alias != "" {
-			if err := book.SetAlias(key, t.Alias); err != nil {
 				errs = append(errs, err)
 			}
+			if res != nil {
+				results = append(results, *res)
+			}
 		}
-		book.MarkActive(key)
-
-		res := UpResult{}
-		res.Mapping, _ = book.Mapping(key)
-		if hasExisting && existing.Local != local {
-			res.Reassigned = true
-			res.PreviousLocal = existing.Local
-		}
-		if !hasExisting && local != key.Remote {
-			res.Fallback = true
-		}
-		results = append(results, res)
-	}
-
-	if changed {
-		if err := u.store.Save(ctx, book); err != nil {
-			errs = append(errs, fmt.Errorf("saving state: %w", err))
-		}
+		return nil
+	})
+	if updateErr != nil {
+		errs = append(errs, fmt.Errorf("updating state: %w", updateErr))
 	}
 	return results, errors.Join(errs...)
 }
 
-func (u *Up) chooseLocal(ctx context.Context, book *forwarding.Book, key forwarding.Key,
-	existing forwarding.PortMapping, hasExisting bool) (forwarding.Port, error) {
-	if hasExisting && u.prober.IsFree(ctx, existing.Local) {
-		return existing.Local, nil
-	}
-	for _, p := range forwarding.Candidates(key.Remote) {
-		if book.HostLocalInUse(p, key) || !u.prober.IsFree(ctx, p) {
-			continue
-		}
-		return p, nil
-	}
-	p, err := u.prober.AnyFree(ctx)
+// openOne brings one raw target up. It may return both a result and an error
+// (e.g. the forward is up but setting an alias failed).
+func (u *Up) openOne(ctx context.Context, book *forwarding.Book, h forwarding.Host, raw string) (*UpResult, error) {
+	t, err := forwarding.ParseTarget(raw)
 	if err != nil {
-		return 0, fmt.Errorf("finding a free port: %w", err)
+		return nil, err
 	}
-	return p, nil
+	key, err := book.Resolve(h, t)
+	if err != nil {
+		return nil, err
+	}
+
+	if book.IsActive(key) {
+		alive, err := u.tunneler.Alive(ctx, h)
+		if err != nil {
+			return nil, fmt.Errorf("checking %s: %w", h, err)
+		}
+		if alive {
+			var aliasErr error
+			if t.Alias != "" {
+				aliasErr = book.SetAlias(key, t.Alias)
+			}
+			m, _ := book.Mapping(key)
+			return &UpResult{Mapping: m, AlreadyActive: true}, aliasErr
+		}
+	}
+
+	existing, hasExisting := book.Mapping(key)
+	local, err := chooseLocal(ctx, u.prober, book, key, existing, hasExisting)
+	if err != nil {
+		return nil, fmt.Errorf("choosing local port for %s: %w", key, err)
+	}
+
+	alias := existing.Alias
+	if t.Alias != "" {
+		alias = t.Alias
+	}
+	m := forwarding.PortMapping{Host: key.Host, Remote: key.Remote, Local: local, Alias: alias}
+	if err := u.tunneler.Forward(ctx, m); err != nil {
+		return nil, fmt.Errorf("forwarding %s: %w", key, err)
+	}
+
+	if err := book.Assign(key, local); err != nil {
+		return nil, err
+	}
+	var aliasErr error
+	if t.Alias != "" {
+		aliasErr = book.SetAlias(key, t.Alias)
+	}
+	book.MarkActive(key)
+
+	res := &UpResult{}
+	res.Mapping, _ = book.Mapping(key)
+	if hasExisting && existing.Local != local {
+		res.Reassigned = true
+		res.PreviousLocal = existing.Local
+	}
+	if !hasExisting && local != key.Remote {
+		res.Fallback = true
+	}
+	return res, aliasErr
 }
