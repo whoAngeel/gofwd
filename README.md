@@ -79,6 +79,9 @@ gofwd up devvm 3000=web --open
 # List tunnels (also: gofwd list)
 gofwd ls
 
+# Also list stopped forwards (remembered but not up), shown as "down"
+gofwd ls --all
+
 # Close forwards
 gofwd down db
 gofwd down devvm:web
@@ -143,6 +146,33 @@ gofwd profile rm devvm app
 
 > **Note:** the state file is now version 2 (it gained a `profiles` section). gofwd v0.4 and older cannot read it, so upgrade gofwd on every machine that shares the file.
 
+## TUI
+
+```sh
+gofwd tui
+gofwd tui --watch   # start with auto-restore on
+```
+
+A full-screen view of your tunnels (host, remote and local port, alias, status, URL) that refreshes every 3 seconds. Stopped forwards stay in the list as `○ down`, so after `d` you can bring them back with `u`.
+
+| Key               | Action                                                    |
+| ----------------- | --------------------------------------------------------- |
+| `↑`/`k`, `↓`/`j`  | Move the selection                                        |
+| `u`               | Bring the selected forward up (also works on `down` rows) |
+| `d`               | Close the selected forward                                |
+| `o`               | Open the selected URL in the browser                      |
+| `r`               | Restore every stale tunnel                                |
+| `w`               | Toggle auto-restore: every 10s, restore tunnels that stopped working (header shows `⟳ auto-restore`) |
+| `s`               | Scan a host: pick a known host or type one, then select ports and start them |
+| `p`               | Pick a saved profile (`enter` brings it up, `esc` goes back) |
+| `/`               | Filter by host, alias or port (`enter` keeps it, `esc` clears it) |
+| `?`               | Toggle the full help                                      |
+| `q` / `ctrl+c`    | Quit                                                      |
+
+In the scan result (`s`), `↑`/`↓` move, `space` selects ports, `enter` starts the selected ports in one go (or the highlighted one if none is selected; ports already up are skipped), `a` shows port 22, and `esc` closes. Auto-restore reports what it restored in the status bar, and warns when a tunnel had to move to another local port.
+
+ssh must never prompt on the screen the TUI owns, so inside the TUI it runs with `BatchMode=yes`, no stdin, and its stderr goes to `ssh.log` next to the state file (`~/.local/state/gofwd/ssh.log` by default). If a host needs a passphrase or host-key confirmation, the TUI shows an error pointing to that log; run `gofwd up <host> <port>` once from the shell to authenticate, then go back to the TUI.
+
 ## How it works
 
 `gofwd` drives your system `ssh` binary. For each host it starts one master connection (`-M`, with `ControlMaster`/`ControlPersist`) and adds or removes forwards on it with `ssh -O forward` and `ssh -O cancel`. `ssh -O check` tells whether the master is alive, and `ssh -O exit` shuts it down.
@@ -181,7 +211,6 @@ In `gofwd ls`, the `STATUS` column is `up` when the tunnel is live. `stale` mean
 
 ## Roadmap
 
-- TUI (Bubble Tea)
 - Auto-reconnect
 - Clickable OSC 8 links
 - Native Go SSH backend
@@ -189,7 +218,7 @@ In `gofwd ls`, the `STATUS` column is `up` when the tunnel is live. `stale` mean
 
 ## Built with
 
-[Cobra](https://github.com/spf13/cobra) and [Fang](https://github.com/charmbracelet/fang).
+[Cobra](https://github.com/spf13/cobra), [Fang](https://github.com/charmbracelet/fang) and [Bubble Tea](https://github.com/charmbracelet/bubbletea).
 
 ## License
 

@@ -57,6 +57,10 @@ func run() error {
 		ProfileSave:   app.NewProfileSave(store, prober),
 		ProfileList:   app.NewProfileList(store),
 		ProfileRemove: app.NewProfileRemove(store),
+
+		TUI: func(ctx context.Context, watch bool) error {
+			return runTUI(ctx, statePath, store, prober, watch)
+		},
 	}
 
 	return fang.Execute(
