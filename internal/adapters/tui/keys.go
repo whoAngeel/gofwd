@@ -14,6 +14,11 @@ type keyMap struct {
 	AutoRestore key.Binding
 	Scan        key.Binding
 	Profiles    key.Binding
+	RenameAlias key.Binding
+	Forget      key.Binding
+	Mark        key.Binding
+	SaveProfile key.Binding
+	Copy        key.Binding
 	Filter      key.Binding
 	Help        key.Binding
 	Quit        key.Binding
@@ -31,6 +36,11 @@ func newKeyMap() keyMap {
 		AutoRestore: key.NewBinding(key.WithKeys("w"), key.WithHelp("w", "auto-restore")),
 		Scan:        key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "scan")),
 		Profiles:    key.NewBinding(key.WithKeys("p"), key.WithHelp("p", "profiles")),
+		RenameAlias: key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "alias")),
+		Forget:      key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "forget")),
+		Mark:        key.NewBinding(key.WithKeys("space", " "), key.WithHelp("space", "mark")),
+		SaveProfile: key.NewBinding(key.WithKeys("P", "shift+p"), key.WithHelp("P", "save profile")),
+		Copy:        key.NewBinding(key.WithKeys("y"), key.WithHelp("y", "copy url")),
 		Filter:      key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter")),
 		Help:        key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "help")),
 		Quit:        key.NewBinding(key.WithKeys("q", "ctrl+c"), key.WithHelp("q", "quit")),
@@ -55,6 +65,11 @@ func (k keyMap) helpItems(expanded bool) []helpItem {
 		{k.AutoRestore, "toggle auto-restore"},
 		{k.Scan, "scan host for ports"},
 		{k.Profiles, "saved profiles"},
+		{k.RenameAlias, "rename alias"},
+		{k.Forget, "forget forward"},
+		{k.Mark, "mark forward"},
+		{k.SaveProfile, "save marked as profile"},
+		{k.Copy, "copy URL"},
 		{k.Filter, "filter forwards"},
 		{k.Help, "toggle help"},
 		{k.Quit, "quit"},

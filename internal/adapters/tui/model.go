@@ -32,6 +32,9 @@ const (
 	modeProfiles
 	modeScanHost   // host picker of the scan flow
 	modeScanResult // listeners found by a scan
+	modeAlias      // rename-alias dialog
+	modeForget     // forget confirmation
+	modeSaveProf   // save-profile dialog
 )
 
 // Model is the Bubble Tea model of the TUI.
@@ -56,6 +59,11 @@ type Model struct {
 	profOffset int
 
 	scan scanState
+
+	aliasDlg  aliasDialog
+	forgetDlg forgetDialog
+	saveDlg   saveDialog
+	marks     map[forwarding.Key]struct{} // forwards marked for a profile
 
 	watch      bool          // auto-restore is on
 	watchGen   int           // bumped on every toggle; stale tick chains die
@@ -107,6 +115,8 @@ func New(ctx context.Context, d Deps) Model {
 		height:     defaultHeight,
 	}
 	m.scan = newScanState(st)
+	m.aliasDlg = aliasDialog{input: newPromptInput(st, "alias")}
+	m.saveDlg = saveDialog{input: newPromptInput(st, "profile name")}
 	m.layout()
 	return m
 }
@@ -157,6 +167,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 			m.status, m.statusErr, m.refreshErr = "", false, false
 		}
 		m.tunnels = msg.tunnels
+		m.pruneMarks()
 		m.applyFilter()
 		return m, nil
 
@@ -222,6 +233,9 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 			m.setError(m.describe(msg.err))
 		} else {
 			m.setStatus(msg.text)
+			if msg.clearMarks {
+				m.marks = nil
+			}
 		}
 		m.refreshErr = false
 		m.refreshing = true
@@ -269,6 +283,12 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m.handleScanHostKey(msg)
 	case m.mode == modeScanResult:
 		return m.handleScanResultKey(msg)
+	case m.mode == modeAlias:
+		return m.handleAliasKey(msg)
+	case m.mode == modeForget:
+		return m.handleForgetKey(msg)
+	case m.mode == modeSaveProf:
+		return m.handleSaveProfileKey(msg)
 	case m.filtering:
 		return m.handleFilterKey(msg)
 	}
@@ -277,10 +297,26 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	case key.Matches(msg, m.keys.Quit):
 		return m, tea.Quit
 	case msg.String() == "esc":
-		if m.filter.Value() != "" {
+		switch {
+		case m.filter.Value() != "":
 			m.filter.Reset()
 			m.applyFilter()
+		case len(m.marks) > 0:
+			m.marks = nil
 		}
+	case key.Matches(msg, m.keys.Mark):
+		m.toggleMark()
+	case key.Matches(msg, m.keys.RenameAlias):
+		cmd := m.openAlias()
+		return m, cmd
+	case key.Matches(msg, m.keys.Forget):
+		m.openForget()
+	case key.Matches(msg, m.keys.SaveProfile):
+		cmd := m.openSaveProfile()
+		return m, cmd
+	case key.Matches(msg, m.keys.Copy):
+		cmd := m.copyURL()
+		return m, cmd
 	case key.Matches(msg, m.keys.Prev):
 		m.table.move(-1)
 	case key.Matches(msg, m.keys.Next):

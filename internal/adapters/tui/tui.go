@@ -49,6 +49,21 @@ type ProfileLister interface {
 	Execute(ctx context.Context, h forwarding.Host) ([]forwarding.ProfileEntry, error)
 }
 
+// Aliaser renames the alias of a forward; target is "host:port".
+type Aliaser interface {
+	Execute(ctx context.Context, target string, alias forwarding.Alias) (forwarding.PortMapping, error)
+}
+
+// Forgetter removes a remembered forward; force closes an active one first.
+type Forgetter interface {
+	Execute(ctx context.Context, target string, force bool) (forwarding.PortMapping, error)
+}
+
+// ProfileSaver stores a named set of remote ports of a host.
+type ProfileSaver interface {
+	Execute(ctx context.Context, h forwarding.Host, name forwarding.Profile, targets []string) (forwarding.ProfileEntry, error)
+}
+
 // Deps holds the use cases the TUI depends on.
 type Deps struct {
 	List        Lister
@@ -58,6 +73,9 @@ type Deps struct {
 	Open        Opener
 	ProfileList ProfileLister
 	Scan        Scanner
+	Alias       Aliaser
+	Forget      Forgetter
+	ProfileSave ProfileSaver
 
 	// Watch starts the TUI with auto-restore on.
 	Watch bool
@@ -86,6 +104,12 @@ func (d Deps) validate() error {
 		return errors.New("tui: ProfileList dependency is required")
 	case d.Scan == nil:
 		return errors.New("tui: Scan dependency is required")
+	case d.Alias == nil:
+		return errors.New("tui: Alias dependency is required")
+	case d.Forget == nil:
+		return errors.New("tui: Forget dependency is required")
+	case d.ProfileSave == nil:
+		return errors.New("tui: ProfileSave dependency is required")
 	}
 	return nil
 }

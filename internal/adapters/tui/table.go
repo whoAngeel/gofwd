@@ -152,8 +152,9 @@ func renderColumnHeader(s styles, c colWidths, width int) string {
 	return s.line(b.String(), width)
 }
 
-// renderRow draws one forward.
-func renderRow(s styles, c colWidths, width int, tn forwarding.Tunnel, selected bool) string {
+// renderRow draws one forward. The two gutter cells hold the cursor "›" and
+// the mark "◆".
+func renderRow(s styles, c colWidths, width int, tn forwarding.Tunnel, selected, marked bool) string {
 	th := s.theme
 	bg, text := th.Background, th.Text
 	if selected {
@@ -180,9 +181,13 @@ func renderRow(s styles, c colWidths, width int, tn forwarding.Tunnel, selected 
 		urlFg = text
 	}
 
-	gutter := seg{text: "  ", fg: text}
+	cursor := seg{text: " ", fg: text}
 	if selected {
-		gutter = seg{text: "› ", fg: th.Accent}
+		cursor = seg{text: "›", fg: th.Accent}
+	}
+	mark := seg{text: " ", fg: text}
+	if marked {
+		mark = seg{text: "◆", fg: th.Accent}
 	}
 	sep := seg{text: strings.Repeat(" ", colSep), fg: text}
 	cell := func(v string, w int, fg color.Color) seg {
@@ -191,7 +196,7 @@ func renderRow(s styles, c colWidths, width int, tn forwarding.Tunnel, selected 
 
 	segs := []seg{
 		{text: strings.Repeat(" ", edgePad), fg: text},
-		gutter,
+		cursor, mark,
 		cell(string(tn.Host), c.Host, text), sep,
 		cell(tn.Remote.String(), c.Port, text), sep,
 		cell(tn.Local.String(), c.Local, text), sep,

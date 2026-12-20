@@ -91,9 +91,11 @@ func TestRowsRespectColumnWidths(t *testing.T) {
 		c := columnWidths(w)
 		for _, tn := range sampleTunnels() {
 			for _, sel := range []bool{false, true} {
-				line := renderRow(st, c, w, tn, sel)
-				if got := lipgloss.Width(line); got != w {
-					t.Errorf("width %d selected=%v: row is %d cells", w, sel, got)
+				for _, marked := range []bool{false, true} {
+					line := renderRow(st, c, w, tn, sel, marked)
+					if got := lipgloss.Width(line); got != w {
+						t.Errorf("width %d selected=%v marked=%v: row is %d cells", w, sel, marked, got)
+					}
 				}
 			}
 		}

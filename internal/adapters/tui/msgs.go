@@ -24,6 +24,8 @@ type actionMsg struct {
 	text    string
 	err     error
 	restore bool
+	// clearMarks drops the marked rows after a successful profile save.
+	clearMarks bool
 }
 
 // profilesMsg carries the result of the ProfileList use case.

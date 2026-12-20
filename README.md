@@ -165,11 +165,16 @@ A full-screen view of your tunnels (host, remote and local port, alias, status, 
 | `w`               | Toggle auto-restore: every 10s, restore tunnels that stopped working (header shows `⟳ auto-restore`) |
 | `s`               | Scan a host: pick a known host or type one, then select ports and start them |
 | `p`               | Pick a saved profile (`enter` brings it up, `esc` goes back) |
+| `a`               | Rename the alias of the selected forward (`enter` saves, `esc` cancels) |
+| `x`               | Forget the selected forward (asks first; `y` confirms, `n`/`esc` cancels; an active tunnel is closed) |
+| `space`           | Mark or unmark the selected forward (`◆`); `esc` clears the marks |
+| `P`               | Save the marked forwards (or the selected one) as a profile; they must share one host |
+| `y`               | Copy the selected URL (or `localhost:<port>` for non-HTTP services) to the clipboard |
 | `/`               | Filter by host, alias or port (`enter` keeps it, `esc` clears it) |
 | `?`               | Toggle the full help                                      |
 | `q` / `ctrl+c`    | Quit                                                      |
 
-In the scan result (`s`), `↑`/`↓` move, `space` selects ports, `enter` starts the selected ports in one go (or the highlighted one if none is selected; ports already up are skipped), `a` shows port 22, and `esc` closes. Auto-restore reports what it restored in the status bar, and warns when a tunnel had to move to another local port.
+In the scan result (`s`), `↑`/`↓` move, `space` selects ports, `enter` starts the selected ports in one go (or the highlighted one if none is selected; ports already up are skipped), `a` shows port 22, and `esc` closes. Copying uses the OSC 52 terminal sequence, so it needs a terminal that supports it (most modern ones do; inside tmux enable `set-clipboard on`). Auto-restore reports what it restored in the status bar, and warns when a tunnel had to move to another local port.
 
 ssh must never prompt on the screen the TUI owns, so inside the TUI it runs with `BatchMode=yes`, no stdin, and its stderr goes to `ssh.log` next to the state file (`~/.local/state/gofwd/ssh.log` by default). If a host needs a passphrase or host-key confirmation, the TUI shows an error pointing to that log; run `gofwd up <host> <port>` once from the shell to authenticate, then go back to the TUI.
 

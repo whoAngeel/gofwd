@@ -44,6 +44,9 @@ func runTUI(ctx context.Context, statePath string, store ports.StateStore, probe
 		Restore:     app.NewRestore(store, client, prober),
 		Open:        browser.New(),
 		ProfileList: app.NewProfileList(store),
+		Alias:       app.NewAlias(store),
+		Forget:      app.NewForget(store, client),
+		ProfileSave: app.NewProfileSave(store, prober),
 		LogPath:     logPath,
 		Version:     version(),
 	})

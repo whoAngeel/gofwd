@@ -105,8 +105,61 @@ func (f *fakeScan) Execute(_ context.Context, h forwarding.Host) ([]app.ScanEntr
 	return f.entries, f.err
 }
 
+type aliasCall struct {
+	target string
+	alias  forwarding.Alias
+}
+
+type fakeAlias struct {
+	calls []aliasCall
+	err   error
+}
+
+func (f *fakeAlias) Execute(_ context.Context, target string, a forwarding.Alias) (forwarding.PortMapping, error) {
+	f.calls = append(f.calls, aliasCall{target: target, alias: a})
+	return forwarding.PortMapping{}, f.err
+}
+
+type forgetCall struct {
+	target string
+	force  bool
+}
+
+type fakeForget struct {
+	calls []forgetCall
+	err   error
+}
+
+func (f *fakeForget) Execute(_ context.Context, target string, force bool) (forwarding.PortMapping, error) {
+	f.calls = append(f.calls, forgetCall{target: target, force: force})
+	if f.err != nil {
+		return forwarding.PortMapping{}, f.err
+	}
+	return forwarding.PortMapping{Host: "devvm", Remote: 1, Local: 1}, nil
+}
+
+type saveCall struct {
+	host    forwarding.Host
+	name    forwarding.Profile
+	targets []string
+}
+
+type fakeProfileSave struct {
+	calls []saveCall
+	err   error
+}
+
+func (f *fakeProfileSave) Execute(_ context.Context, h forwarding.Host, name forwarding.Profile, targets []string) (forwarding.ProfileEntry, error) {
+	f.calls = append(f.calls, saveCall{host: h, name: name, targets: targets})
+	return forwarding.ProfileEntry{Host: h, Name: name}, f.err
+}
+
 // fakes bundles every fake with the Deps built from them.
 type fakes struct {
+	alias       *fakeAlias
+	forget      *fakeForget
+	profileSave *fakeProfileSave
+
 	list     *fakeList
 	up       *fakeUp
 	down     *fakeDown
@@ -118,20 +171,24 @@ type fakes struct {
 
 func newFakes() *fakes {
 	return &fakes{
-		list:     &fakeList{},
-		up:       &fakeUp{},
-		down:     &fakeDown{},
-		restore:  &fakeRestore{},
-		open:     &fakeOpen{},
-		profiles: &fakeProfiles{},
-		scan:     &fakeScan{},
+		alias:       &fakeAlias{},
+		forget:      &fakeForget{},
+		profileSave: &fakeProfileSave{},
+		list:        &fakeList{},
+		up:          &fakeUp{},
+		down:        &fakeDown{},
+		restore:     &fakeRestore{},
+		open:        &fakeOpen{},
+		profiles:    &fakeProfiles{},
+		scan:        &fakeScan{},
 	}
 }
 
 func (f *fakes) deps() Deps {
 	return Deps{
 		List: f.list, Up: f.up, Down: f.down, Restore: f.restore, Open: f.open,
-		ProfileList: f.profiles, Scan: f.scan, LogPath: "/home/tester/.local/state/gofwd/ssh.log",
+		ProfileList: f.profiles, Scan: f.scan, Alias: f.alias, Forget: f.forget, ProfileSave: f.profileSave,
+		LogPath: "/home/tester/.local/state/gofwd/ssh.log",
 		Version: "v9.9.9",
 	}
 }

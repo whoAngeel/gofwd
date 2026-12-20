@@ -32,6 +32,12 @@ func (m Model) render() string {
 		modal = m.scanHostModal()
 	case modeScanResult:
 		modal = m.scanResultModal()
+	case modeAlias:
+		modal = m.aliasModal()
+	case modeForget:
+		modal = m.forgetModal()
+	case modeSaveProf:
+		modal = m.saveProfileModal()
 	default:
 		return m.finalize(m.renderMain(m.st, false))
 	}
@@ -96,23 +102,27 @@ func (m Model) headerView(st styles) string {
 		count("▲", stale, "stale", th.Stale) + sep +
 		count("○", down, "down", th.Down)
 
-	watch := func(label string) string {
-		return on(th.Accent).Render(label) + sep
+	counts := right
+	badges := func(watchLabel, markLabel string) string {
+		var s string
+		if m.watch {
+			s += on(th.Accent).Render(watchLabel) + sep
+		}
+		if n := len(m.marks); n > 0 {
+			s += on(th.Accent).Render(fmt.Sprintf(markLabel, n)) + sep
+		}
+		return s
 	}
-	if m.watch {
-		right = watch("⟳ auto-restore") + right
-	}
+	right = badges("⟳ auto-restore", "◆ %d marked") + counts
 
 	gap := m.width - 2*edgePad - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 1 {
 		// Too narrow for everything: drop the version, then shorten the
-		// auto-restore label, then let line() clip.
+		// badges, then let line() clip.
 		left = on(th.Accent).Bold(true).Render("gofwd")
 		gap = m.width - 2*edgePad - lipgloss.Width(left) - lipgloss.Width(right)
-		if gap < 1 && m.watch {
-			right = watch("⟳") + count("●", up, "up", th.Up) + sep +
-				count("▲", stale, "stale", th.Stale) + sep +
-				count("○", down, "down", th.Down)
+		if gap < 1 && (m.watch || len(m.marks) > 0) {
+			right = badges("⟳", "◆ %d") + counts
 			gap = m.width - 2*edgePad - lipgloss.Width(left) - lipgloss.Width(right)
 		}
 		gap = max(gap, 1)
@@ -162,7 +172,8 @@ func (m Model) tableLines(st styles) []string {
 	} else {
 		sel, _ := m.table.selected()
 		for _, t := range m.table.visible() {
-			out = append(out, renderRow(st, m.cols, m.width, t, t.Key() == sel.Key()))
+			_, marked := m.marks[t.Key()]
+			out = append(out, renderRow(st, m.cols, m.width, t, t.Key() == sel.Key(), marked))
 		}
 	}
 	if len(out) > h {
