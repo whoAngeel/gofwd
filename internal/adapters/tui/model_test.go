@@ -397,7 +397,7 @@ func TestActionKeysIgnoredWhileFiltering(t *testing.T) {
 	if got := m.filter.Value(); got != "duorqp?" {
 		t.Errorf("filter = %q, want duorqp?", got)
 	}
-	if m.showHelp || m.mode != modeTable {
+	if m.mode != modeTable {
 		t.Error("help/profiles must not toggle while filtering")
 	}
 }
@@ -486,24 +486,6 @@ func TestNavigationClampsAndScrolls(t *testing.T) {
 	}
 	if m.table.cursor != 0 || m.table.offset != 0 {
 		t.Errorf("cursor/offset = %d/%d, want 0/0", m.table.cursor, m.table.offset)
-	}
-}
-
-func TestHelpToggle(t *testing.T) {
-	m := loaded(t, newFakes())
-	if v := plain(m); !strings.Contains(v, "o open browser") || strings.Contains(v, "toggle help") {
-		t.Errorf("compact footer wrong:\n%s", v)
-	}
-	m, _ = step(t, m, keyText("?"))
-	v := plain(m)
-	for _, want := range []string{"navigate forwards", "start tunnel", "stop tunnel", "open in browser",
-		"restore tunnels", "saved profiles", "filter forwards", "toggle help", "quit"} {
-		if !strings.Contains(v, want) {
-			t.Errorf("expanded help missing %q:\n%s", want, v)
-		}
-	}
-	if lines := strings.Count(m.View().Content, "\n") + 1; lines != m.height {
-		t.Errorf("expanded help changed frame height: %d != %d", lines, m.height)
 	}
 }
 

@@ -155,6 +155,8 @@ gofwd tui --watch   # start with auto-restore on
 
 A full-screen view of your tunnels (host, remote and local port, alias, status, URL) that refreshes every 3 seconds. Stopped forwards stay in the list as `○ down`, so after `d` you can bring them back with `u`.
 
+The footer shows only the most common keys on a single line; press `?` for every shortcut, grouped by Tunnels, Edit, Profiles and View (`?` or `esc` closes it).
+
 | Key               | Action                                                    |
 | ----------------- | --------------------------------------------------------- |
 | `↑`/`k`, `↓`/`j`  | Move the selection                                        |
@@ -171,7 +173,7 @@ A full-screen view of your tunnels (host, remote and local port, alias, status, 
 | `P`               | Save the marked forwards (or the selected one) as a profile; they must share one host |
 | `y`               | Copy the selected URL (or `localhost:<port>` for non-HTTP services) to the clipboard |
 | `/`               | Filter by host, alias or port (`enter` keeps it, `esc` clears it) |
-| `?`               | Toggle the full help                                      |
+| `?`               | Show or hide the full list of shortcuts (a grouped overlay) |
 | `q` / `ctrl+c`    | Quit                                                      |
 
 In the scan result (`s`), `↑`/`↓` move, `space` selects ports, `enter` starts the selected ports in one go (or the highlighted one if none is selected; ports already up are skipped), `a` shows port 22, and `esc` closes. Copying uses the OSC 52 terminal sequence, so it needs a terminal that supports it (most modern ones do; inside tmux enable `set-clipboard on`). Auto-restore reports what it restored in the status bar, and warns when a tunnel had to move to another local port.

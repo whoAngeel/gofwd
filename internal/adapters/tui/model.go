@@ -35,6 +35,7 @@ const (
 	modeAlias      // rename-alias dialog
 	modeForget     // forget confirmation
 	modeSaveProf   // save-profile dialog
+	modeHelp
 )
 
 // Model is the Bubble Tea model of the TUI.
@@ -71,7 +72,6 @@ type Model struct {
 	restoring  bool          // a restore (manual or automatic) is in flight
 
 	filtering  bool // the filter input has focus
-	showHelp   bool // expanded footer
 	busy       int  // actions in flight
 	busyText   string
 	spinning   bool // a spinner tick chain is running
@@ -289,6 +289,8 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m.handleForgetKey(msg)
 	case m.mode == modeSaveProf:
 		return m.handleSaveProfileKey(msg)
+	case m.mode == modeHelp:
+		return m.handleHelpKey(msg)
 	case m.filtering:
 		return m.handleFilterKey(msg)
 	}
@@ -322,7 +324,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	case key.Matches(msg, m.keys.Next):
 		m.table.move(1)
 	case key.Matches(msg, m.keys.Help):
-		m.showHelp = !m.showHelp
+		m.mode = modeHelp
 	case key.Matches(msg, m.keys.Filter):
 		m.filtering = true
 		cmd := m.filter.Focus()
@@ -501,8 +503,8 @@ func (m Model) showFilterRow() bool {
 	return m.filtering || m.filter.Value() != ""
 }
 
-// layout recomputes everything that depends on the terminal size, the help
-// state and the filter row.
+// layout recomputes everything that depends on the terminal size, the footer
+// height and the filter row.
 func (m *Model) layout() {
 	m.cols = columnWidths(m.width)
 	filterRows := 0

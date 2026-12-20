@@ -10,11 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-const (
-	helpColGap   = 3
-	helpMaxCols  = 3
-	statusPrefix = edgePad
-)
+const statusPrefix = edgePad
 
 // View renders the screen in the alternate screen buffer.
 func (m Model) View() tea.View {
@@ -38,6 +34,8 @@ func (m Model) render() string {
 		modal = m.forgetModal()
 	case modeSaveProf:
 		modal = m.saveProfileModal()
+	case modeHelp:
+		modal = m.helpModal()
 	default:
 		return m.finalize(m.renderMain(m.st, false))
 	}
@@ -232,65 +230,39 @@ func oneLine(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-// footerLines renders the help footer: one compact line (wrapping when the
-// terminal is narrow) or the expanded multi-column help.
+// footerLines renders the short help footer: one line of the most common keys,
+// wrapping onto more lines only when the terminal is too narrow. Only the left
+// edge is padded, so the full line fits in exactly 80 columns.
 func (m Model) footerLines(st styles) []string {
-	items := m.keys.helpItems(m.showHelp)
-	avail := max(m.width-2*edgePad, 1)
 	th := st.theme
+	avail := max(m.width-edgePad, 1)
+	sep := st.fg(th.Border).Render(" · ")
+	sepW := lipgloss.Width(sep)
 
-	var rows [][]string // each row is a list of already styled cells
-	if m.showHelp {
-		rows = m.expandedHelp(st, items, avail)
-	} else {
-		sep := st.fg(th.Border).Render(" · ")
-		sepW := lipgloss.Width(sep)
-		var cur string
-		curW := 0
-		for _, it := range items {
-			cell := st.fg(th.Accent).Render(it.key) + st.fg(th.Muted).Render(" "+it.desc)
-			cw := lipgloss.Width(cell)
-			switch {
-			case curW == 0:
-				cur, curW = cell, cw
-			case curW+sepW+cw <= avail:
-				cur += sep + cell
-				curW += sepW + cw
-			default:
-				rows = append(rows, []string{cur})
-				cur, curW = cell, cw
-			}
+	var rows []string
+	var cur string
+	curW := 0
+	for _, it := range shortHelp() {
+		cell := st.fg(th.Accent).Render(it.key) + st.fg(th.Muted).Render(" "+it.desc)
+		cw := lipgloss.Width(cell)
+		switch {
+		case curW == 0:
+			cur, curW = cell, cw
+		case curW+sepW+cw <= avail:
+			cur += sep + cell
+			curW += sepW + cw
+		default:
+			rows = append(rows, cur)
+			cur, curW = cell, cw
 		}
-		if curW > 0 {
-			rows = append(rows, []string{cur})
-		}
+	}
+	if curW > 0 {
+		rows = append(rows, cur)
 	}
 
 	out := make([]string, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, st.line(st.spaces(edgePad)+strings.Join(r, st.spaces(helpColGap)), m.width))
+		out = append(out, st.line(st.spaces(edgePad)+r, m.width))
 	}
 	return out
-}
-
-// expandedHelp lays the entries out in up to three columns, column-major.
-func (m Model) expandedHelp(st styles, items []helpItem, avail int) [][]string {
-	th := st.theme
-	keyW, descW := 0, 0
-	for _, it := range items {
-		keyW = max(keyW, lipgloss.Width(it.key))
-		descW = max(descW, lipgloss.Width(it.desc))
-	}
-	colW := keyW + 2 + descW
-	cols := max(min((avail+helpColGap)/(colW+helpColGap), helpMaxCols), 1)
-	nrows := (len(items) + cols - 1) / cols
-
-	rows := make([][]string, nrows)
-	for i, it := range items {
-		r := i % nrows
-		cell := st.fg(th.Accent).Render(padRight(it.key, keyW)) +
-			st.fg(th.Muted).Render("  "+padRight(fit(it.desc, descW), descW))
-		rows[r] = append(rows[r], cell)
-	}
-	return rows
 }

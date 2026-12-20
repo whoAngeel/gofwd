@@ -354,9 +354,9 @@ func TestHelpMentionsNewKeys(t *testing.T) {
 	m := loaded(t, newFakes())
 	m, _ = step(t, m, keyText("?"))
 	v := plain(m)
-	for _, want := range []string{"rename alias", "forget forward", "mark forward", "save marked as profile", "copy URL"} {
+	for _, want := range []string{"rename alias", "forget forward", "mark forward", "save marked", "copy URL"} {
 		if !strings.Contains(v, want) {
-			t.Errorf("expanded help missing %q:\n%s", want, v)
+			t.Errorf("help overlay missing %q:\n%s", want, v)
 		}
 	}
 }

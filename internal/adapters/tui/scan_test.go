@@ -553,16 +553,16 @@ func TestDepsValidateRequiresScan(t *testing.T) {
 func TestHelpMentionsScanAndAutoRestore(t *testing.T) {
 	m := loaded(t, newFakes())
 	v := plain(m)
-	for _, want := range []string{"s scan", "w auto-restore"} {
+	for _, want := range []string{"s scan", "p profiles"} {
 		if !strings.Contains(v, want) {
-			t.Errorf("compact footer missing %q:\n%s", want, v)
+			t.Errorf("short footer missing %q:\n%s", want, v)
 		}
 	}
 	m, _ = step(t, m, keyText("?"))
 	v = plain(m)
-	for _, want := range []string{"scan host for ports", "toggle auto-restore"} {
+	for _, want := range []string{"scan host", "toggle auto-restore"} {
 		if !strings.Contains(v, want) {
-			t.Errorf("expanded help missing %q:\n%s", want, v)
+			t.Errorf("help overlay missing %q:\n%s", want, v)
 		}
 	}
 }
