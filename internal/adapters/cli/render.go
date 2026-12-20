@@ -140,8 +140,13 @@ func (t theme) renderTunnels(w io.Writer, rows []tunnelRow) error {
 				return t.cell.Inherit(t.good)
 			case "stale", "reassigned":
 				return t.cell.Inherit(t.stale)
+			case "down":
+				return t.cell.Inherit(t.dim)
 			}
 		case 4:
+			if r.url == "-" {
+				return t.placeholder(r.url, t.link)
+			}
 			return t.cell.Inherit(t.link).Hyperlink(r.url)
 		}
 		return t.cell

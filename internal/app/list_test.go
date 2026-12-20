@@ -33,7 +33,7 @@ func TestList_Status(t *testing.T) {
 				prober.busy[18080] = true
 			}
 
-			got, err := app.NewList(store, tun, prober).Execute(context.Background())
+			got, err := app.NewList(store, tun, prober).Execute(context.Background(), false)
 			if err != nil {
 				t.Fatalf("Execute: %v", err)
 			}
@@ -65,7 +65,7 @@ func TestList_AliveCalledOncePerHost(t *testing.T) {
 	prober := newFakeProber()
 	prober.busy[8080] = true
 
-	got, err := app.NewList(store, tun, prober).Execute(context.Background())
+	got, err := app.NewList(store, tun, prober).Execute(context.Background(), false)
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
@@ -95,7 +95,7 @@ func TestList_SortedByHostThenRemote(t *testing.T) {
 		seed{Host: "a", Remote: 9090, Local: 9090, Active: true},
 		seed{Host: "a", Remote: 8080, Local: 8080, Active: true},
 	))
-	got, err := app.NewList(store, newFakeTunneler(), newFakeProber()).Execute(context.Background())
+	got, err := app.NewList(store, newFakeTunneler(), newFakeProber()).Execute(context.Background(), false)
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
@@ -110,9 +110,54 @@ func TestList_SortedByHostThenRemote(t *testing.T) {
 	}
 }
 
+func TestList_AllIncludesDown(t *testing.T) {
+	t.Parallel()
+	store := newFakeStore(newBook(t,
+		seed{Host: "b", Remote: 81, Local: 8082},
+		seed{Host: "b", Remote: 80, Local: 8081, Active: true},
+		seed{Host: "a", Remote: 9090, Local: 9090, Alias: "old"},
+		seed{Host: "a", Remote: 8080, Local: 8080, Active: true},
+		// A host with only inactive mappings must not be probed.
+		seed{Host: "c", Remote: 70, Local: 7070},
+	))
+	tun := newFakeTunneler()
+	tun.alive["a"] = true
+	prober := newFakeProber()
+	prober.busy[8080] = true
+
+	got, err := app.NewList(store, tun, prober).Execute(context.Background(), true)
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	want := []struct {
+		key    forwarding.Key
+		status forwarding.Status
+	}{
+		{forwarding.Key{Host: "a", Remote: 8080}, forwarding.StatusUp},
+		{forwarding.Key{Host: "a", Remote: 9090}, forwarding.StatusDown},
+		{forwarding.Key{Host: "b", Remote: 80}, forwarding.StatusStale},
+		{forwarding.Key{Host: "b", Remote: 81}, forwarding.StatusDown},
+		{forwarding.Key{Host: "c", Remote: 70}, forwarding.StatusDown},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d tunnels, want %d", len(got), len(want))
+	}
+	for i, w := range want {
+		if got[i].Key() != w.key || got[i].Status != w.status {
+			t.Errorf("got[%d] = %s %v, want %s %v", i, got[i].Key(), got[i].Status, w.key, w.status)
+		}
+	}
+	if got[1].Alias != "old" || got[1].Local != 9090 {
+		t.Errorf("down row lost its mapping: %+v", got[1].PortMapping)
+	}
+	if tun.aliveCalls["a"] != 1 || tun.aliveCalls["b"] != 1 || tun.aliveCalls["c"] != 0 {
+		t.Errorf("Alive calls = %v, want a:1 b:1 c:0", tun.aliveCalls)
+	}
+}
+
 func TestList_Empty(t *testing.T) {
 	t.Parallel()
-	got, err := app.NewList(newFakeStore(nil), newFakeTunneler(), newFakeProber()).Execute(context.Background())
+	got, err := app.NewList(newFakeStore(nil), newFakeTunneler(), newFakeProber()).Execute(context.Background(), false)
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
@@ -127,7 +172,7 @@ func TestList_Errors(t *testing.T) {
 		t.Parallel()
 		store := newFakeStore(nil)
 		store.loadErr = errBoom
-		_, err := app.NewList(store, newFakeTunneler(), newFakeProber()).Execute(context.Background())
+		_, err := app.NewList(store, newFakeTunneler(), newFakeProber()).Execute(context.Background(), false)
 		if !errors.Is(err, errBoom) {
 			t.Fatalf("err = %v, want errBoom", err)
 		}
@@ -137,7 +182,7 @@ func TestList_Errors(t *testing.T) {
 		store := newFakeStore(newBook(t, seed{Host: "a", Remote: 8080, Local: 8080, Active: true}))
 		tun := newFakeTunneler()
 		tun.aliveErr["a"] = errBoom
-		_, err := app.NewList(store, tun, newFakeProber()).Execute(context.Background())
+		_, err := app.NewList(store, tun, newFakeProber()).Execute(context.Background(), false)
 		if !errors.Is(err, errBoom) {
 			t.Fatalf("err = %v, want errBoom", err)
 		}

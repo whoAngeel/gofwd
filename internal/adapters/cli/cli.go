@@ -24,9 +24,9 @@ type Downer interface {
 	Execute(ctx context.Context, targets []string, all bool) ([]forwarding.PortMapping, error)
 }
 
-// Lister reports active forwards.
+// Lister reports forwards; all includes the stopped ones.
 type Lister interface {
-	Execute(ctx context.Context) ([]forwarding.Tunnel, error)
+	Execute(ctx context.Context, all bool) ([]forwarding.Tunnel, error)
 }
 
 // Scanner lists remote listeners.
@@ -54,6 +54,10 @@ type Deps struct {
 	ProfileSave   ProfileSaver
 	ProfileList   ProfileLister
 	ProfileRemove ProfileRemover
+
+	// TUI runs the interactive terminal UI; watch starts it with auto-restore
+	// on. When nil, the tui command is not registered.
+	TUI func(ctx context.Context, watch bool) error
 }
 
 func localURL(p forwarding.Port) string {
@@ -74,6 +78,9 @@ func NewRoot(d Deps) *cobra.Command {
 		newRestoreCmd(d.Restore, th), newAliasCmd(d.Alias, th), newForgetCmd(d.Forget, th),
 		newProfileCmd(d, th),
 	)
+	if d.TUI != nil {
+		root.AddCommand(newTUICmd(d.TUI))
+	}
 	return root
 }
 
@@ -197,33 +204,43 @@ time.`,
 }
 
 func newLsCmd(l Lister, th theme) *cobra.Command {
-	return &cobra.Command{
+	var all bool
+	cmd := &cobra.Command{
 		Use:     "ls",
 		Aliases: []string{"list"},
 		Short:   "List active tunnels",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			tunnels, err := l.Execute(cmd.Context())
+			tunnels, err := l.Execute(cmd.Context(), all)
 			if err != nil {
 				return fmt.Errorf("ls: %w", err)
 			}
 			out := cmd.OutOrStdout()
 			if len(tunnels) == 0 {
+				if all {
+					return th.printEmpty(out, "no saved tunnels")
+				}
 				return th.printEmpty(out, "no active tunnels")
 			}
 			rows := make([]tunnelRow, 0, len(tunnels))
 			for _, t := range tunnels {
+				url := localURL(t.Local)
+				if t.Status == forwarding.StatusDown {
+					url = "-"
+				}
 				rows = append(rows, tunnelRow{
 					alias:  dash(string(t.Alias)),
 					host:   string(t.Host),
 					ports:  fmt.Sprintf("%s → %s", t.Remote, t.Local),
 					status: t.Status.String(),
-					url:    localURL(t.Local),
+					url:    url,
 				})
 			}
 			return th.renderTunnels(out, rows)
 		},
 	}
+	cmd.Flags().BoolVarP(&all, "all", "a", false, "include stopped forwards")
+	return cmd
 }
 
 func newDownCmd(dn Downer, th theme) *cobra.Command {
