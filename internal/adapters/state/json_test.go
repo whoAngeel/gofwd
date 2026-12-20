@@ -88,6 +88,101 @@ func TestSaveLoad_RoundTrip(t *testing.T) {
 	}
 }
 
+func TestSaveLoad_RoundTripWithProfiles(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "state.json")
+	s := state.NewJSONStore(path)
+	orig := sampleBook(t)
+	if err := orig.SaveProfile("alpha", "app", []forwarding.Port{5432, 8080, 5432}); err != nil {
+		t.Fatalf("SaveProfile: %v", err)
+	}
+	if err := orig.SaveProfile("user@beta", "web", []forwarding.Port{80}); err != nil {
+		t.Fatalf("SaveProfile: %v", err)
+	}
+
+	if err := s.Save(context.Background(), orig); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	got, err := s.Load(context.Background())
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !reflect.DeepEqual(got.Profiles(), orig.Profiles()) {
+		t.Errorf("profiles = %+v, want %+v", got.Profiles(), orig.Profiles())
+	}
+	ports, ok := got.Profile("alpha", "app")
+	if !ok || !reflect.DeepEqual(ports, []forwarding.Port{5432, 8080}) {
+		t.Errorf("alpha/app = %v ok=%v, want [5432 8080]", ports, ok)
+	}
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	var shape struct {
+		Profiles map[string]map[string][]int `json:"profiles"`
+	}
+	if err := json.Unmarshal(raw, &shape); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+	if !reflect.DeepEqual(shape.Profiles["alpha"]["app"], []int{5432, 8080}) {
+		t.Errorf("profiles JSON = %+v\n%s", shape.Profiles, raw)
+	}
+}
+
+func TestSave_OmitsProfilesWhenNone(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "state.json")
+	if err := state.NewJSONStore(path).Save(context.Background(), sampleBook(t)); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if strings.Contains(string(raw), `"profiles"`) {
+		t.Errorf("profiles key must be omitted when empty:\n%s", raw)
+	}
+}
+
+func TestLoad_Version1ThenSaveWritesVersion2(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "state.json")
+	v1 := `{"version": 1, "mappings": {"h:80": {"local": 80, "alias": "web"}}, "active": ["h:80"]}`
+	if err := os.WriteFile(path, []byte(v1), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	s := state.NewJSONStore(path)
+
+	b, err := s.Load(context.Background())
+	if err != nil {
+		t.Fatalf("Load v1: %v", err)
+	}
+	if got := b.Profiles(); len(got) != 0 {
+		t.Errorf("profiles = %+v, want none", got)
+	}
+	if m, ok := b.Mapping(forwarding.Key{Host: "h", Remote: 80}); !ok || m.Alias != "web" {
+		t.Errorf("mapping = %+v ok=%v", m, ok)
+	}
+
+	if err := s.Save(context.Background(), b); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	var got struct {
+		Version int `json:"version"`
+	}
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+	if got.Version != 2 {
+		t.Errorf("version = %d, want 2", got.Version)
+	}
+}
+
 func TestSave_CreatesDirAndRestrictsPermissions(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "a", "b")
@@ -163,7 +258,7 @@ func TestSave_JSONShape(t *testing.T) {
 		"user@beta:80": map[string]any{"local": float64(8081), "alias": "api"},
 	}
 	want := map[string]any{
-		"version":  float64(1),
+		"version":  float64(2),
 		"mappings": mappings,
 		"active":   []any{"alpha:5432", "alpha:8080"},
 	}
@@ -229,7 +324,10 @@ func TestLoad_InvalidContent(t *testing.T) {
 		{name: "corrupt JSON", content: `{"version": 1, "mappings": `},
 		{name: "not an object", content: `[1, 2, 3]`},
 		{name: "empty file", content: ``},
-		{name: "unknown version", content: `{"version": 2, "mappings": {}, "active": []}`},
+		{name: "unknown version", content: `{"version": 3, "mappings": {}, "active": []}`},
+		{name: "bad profile name", content: `{"version": 2, "mappings": {}, "active": [], "profiles": {"h": {"Bad Name": [80]}}}`},
+		{name: "bad profile port", content: `{"version": 2, "mappings": {}, "active": [], "profiles": {"h": {"app": [0]}}}`},
+		{name: "empty profile", content: `{"version": 2, "mappings": {}, "active": [], "profiles": {"h": {"app": []}}}`},
 		{name: "missing version", content: `{"mappings": {}, "active": []}`},
 		{name: "bad mapping key", content: `{"version": 1, "mappings": {"nocolon": {"local": 80}}, "active": []}`},
 		{name: "bad local port", content: `{"version": 1, "mappings": {"h:80": {"local": 0}}, "active": []}`},

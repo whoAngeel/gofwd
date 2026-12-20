@@ -16,7 +16,10 @@ import (
 )
 
 const (
-	stateVersion = 1
+	// stateVersion is the version written by Save. Load also accepts
+	// legacyStateVersion, which has no profiles.
+	stateVersion       = 2
+	legacyStateVersion = 1
 	// lockTimeout bounds how long Update waits for another gofwd to finish.
 	lockTimeout = 10 * time.Second
 )
@@ -27,9 +30,10 @@ type dtoEntry struct {
 }
 
 type dto struct {
-	Version  int                 `json:"version"`
-	Mappings map[string]dtoEntry `json:"mappings"`
-	Active   []string            `json:"active"`
+	Version  int                         `json:"version"`
+	Mappings map[string]dtoEntry         `json:"mappings"`
+	Active   []string                    `json:"active"`
+	Profiles map[string]map[string][]int `json:"profiles,omitempty"`
 }
 
 // JSONStore is a file-backed StateStore.
@@ -71,7 +75,7 @@ func (s *JSONStore) Load(ctx context.Context) (*forwarding.Book, error) {
 	if err := json.Unmarshal(data, &d); err != nil {
 		return nil, fmt.Errorf("parsing state %s: %w", s.path, err)
 	}
-	if d.Version != stateVersion {
+	if d.Version != stateVersion && d.Version != legacyStateVersion {
 		return nil, fmt.Errorf("state %s: unsupported version %d", s.path, d.Version)
 	}
 	snap := forwarding.Snapshot{Entries: make(map[forwarding.Key]forwarding.Entry, len(d.Mappings))}
@@ -88,6 +92,20 @@ func (s *JSONStore) Load(ctx context.Context) (*forwarding.Book, error) {
 			return nil, fmt.Errorf("state %s: %w", s.path, err)
 		}
 		snap.Active = append(snap.Active, k)
+	}
+	if len(d.Profiles) > 0 {
+		snap.Profiles = make(map[forwarding.Host]map[forwarding.Profile][]forwarding.Port, len(d.Profiles))
+		for hs, byName := range d.Profiles {
+			m := make(map[forwarding.Profile][]forwarding.Port, len(byName))
+			for name, ps := range byName {
+				ports := make([]forwarding.Port, 0, len(ps))
+				for _, p := range ps {
+					ports = append(ports, forwarding.Port(p))
+				}
+				m[forwarding.Profile(name)] = ports
+			}
+			snap.Profiles[forwarding.Host(hs)] = m
+		}
 	}
 	b, err := forwarding.RestoreBook(snap)
 	if err != nil {
@@ -142,6 +160,20 @@ func (s *JSONStore) Save(ctx context.Context, b *forwarding.Book) (err error) {
 	}
 	for _, k := range snap.Active {
 		d.Active = append(d.Active, k.String())
+	}
+	if len(snap.Profiles) > 0 {
+		d.Profiles = make(map[string]map[string][]int, len(snap.Profiles))
+		for h, byName := range snap.Profiles {
+			m := make(map[string][]int, len(byName))
+			for name, ps := range byName {
+				ints := make([]int, 0, len(ps))
+				for _, p := range ps {
+					ints = append(ints, int(p))
+				}
+				m[string(name)] = ints
+			}
+			d.Profiles[string(h)] = m
+		}
 	}
 
 	dir := filepath.Dir(s.path)

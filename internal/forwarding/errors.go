@@ -16,6 +16,12 @@ var (
 	ErrInvalidPort = errors.New("invalid port")
 	// ErrInvalidAlias means an alias failed validation.
 	ErrInvalidAlias = errors.New("invalid alias")
+	// ErrInvalidProfile means a profile name failed validation.
+	ErrInvalidProfile = errors.New("invalid profile")
+	// ErrUnknownProfile means a profile could not be found.
+	ErrUnknownProfile = errors.New("unknown profile")
+	// ErrAmbiguousProfile means a profile name exists on several hosts.
+	ErrAmbiguousProfile = errors.New("ambiguous profile")
 	// ErrNoTargets means no targets were given.
 	ErrNoTargets = errors.New("no targets given")
 	// ErrActive means the operation needs the forward to be inactive.

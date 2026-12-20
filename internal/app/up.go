@@ -51,8 +51,10 @@ func (u *Up) Execute(ctx context.Context, h forwarding.Host, rawTargets []string
 		errs    []error
 	)
 	updateErr := u.store.Update(ctx, func(book *forwarding.Book) error {
-		for _, raw := range rawTargets {
-			res, err := u.openOne(ctx, book, h, raw)
+		targets, expandErrs := expandTargets(book, h, rawTargets)
+		errs = append(errs, expandErrs...)
+		for _, t := range targets {
+			res, err := u.openOne(ctx, book, h, t)
 			if err != nil {
 				errs = append(errs, err)
 			}
@@ -68,13 +70,70 @@ func (u *Up) Execute(ctx context.Context, h forwarding.Host, rawTargets []string
 	return results, errors.Join(errs...)
 }
 
-// openOne brings one raw target up. It may return both a result and an error
-// (e.g. the forward is up but setting an alias failed).
-func (u *Up) openOne(ctx context.Context, book *forwarding.Book, h forwarding.Host, raw string) (*UpResult, error) {
-	t, err := forwarding.ParseTarget(raw)
-	if err != nil {
-		return nil, err
+// expandTargets parses the raw targets of host h, replacing each "@profile"
+// token with the profile's ports. A port given as a plain target wins over the
+// same port coming from a profile (so "8080=web" overrides the profile's bare
+// 8080), and a port reached through several profiles is opened once. Parse and
+// lookup failures are returned and do not stop the remaining targets.
+func expandTargets(book *forwarding.Book, h forwarding.Host, raws []string) ([]forwarding.Target, []error) {
+	type item struct {
+		target      forwarding.Target
+		fromProfile bool
 	}
+	var (
+		items      []item
+		errs       []error
+		plainPorts = make(map[forwarding.Port]struct{})
+	)
+	for _, raw := range raws {
+		name, isRef, err := forwarding.ParseProfileRef(raw)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if isRef {
+			ports, ok := book.Profile(h, name)
+			if !ok {
+				errs = append(errs, fmt.Errorf("profile %q on host %s: %w", string(name), h, forwarding.ErrUnknownProfile))
+				continue
+			}
+			for _, p := range ports {
+				items = append(items, item{target: forwarding.Target{Port: p}, fromProfile: true})
+			}
+			continue
+		}
+		t, err := forwarding.ParseTarget(raw)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if t.Port != 0 {
+			plainPorts[t.Port] = struct{}{}
+		}
+		items = append(items, item{target: t})
+	}
+
+	seen := make(map[forwarding.Port]struct{})
+	targets := make([]forwarding.Target, 0, len(items))
+	for _, it := range items {
+		if it.fromProfile {
+			p := it.target.Port
+			if _, dup := plainPorts[p]; dup {
+				continue
+			}
+			if _, dup := seen[p]; dup {
+				continue
+			}
+			seen[p] = struct{}{}
+		}
+		targets = append(targets, it.target)
+	}
+	return targets, errs
+}
+
+// openOne brings one target up. It may return both a result and an error
+// (e.g. the forward is up but setting an alias failed).
+func (u *Up) openOne(ctx context.Context, book *forwarding.Book, h forwarding.Host, t forwarding.Target) (*UpResult, error) {
 	key, err := book.Resolve(h, t)
 	if err != nil {
 		return nil, err

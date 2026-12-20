@@ -62,6 +62,58 @@ func (a Alias) Validate() error {
 	return nil
 }
 
+// Profile is the name of a saved set of remote ports on a host.
+type Profile string
+
+// Validate checks the profile against ^[a-z0-9][a-z0-9_-]{0,31}$.
+func (p Profile) Validate() error {
+	s := string(p)
+	if len(s) == 0 || len(s) > 32 {
+		return fmt.Errorf("profile %q must be 1..32 characters: %w", s, ErrInvalidProfile)
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isAlnum := (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+		if isAlnum || (i > 0 && (c == '_' || c == '-')) {
+			continue
+		}
+		return fmt.Errorf("profile %q has invalid character at position %d: %w", s, i, ErrInvalidProfile)
+	}
+	return nil
+}
+
+// ParseProfileRef parses "@name". ok is false, with no error, when s does not
+// start with "@" (it is not a profile reference).
+func ParseProfileRef(s string) (p Profile, ok bool, err error) {
+	name, found := strings.CutPrefix(s, "@")
+	if !found {
+		return "", false, nil
+	}
+	p = Profile(name)
+	if err := p.Validate(); err != nil {
+		return "", true, fmt.Errorf("reference %q: %w", s, err)
+	}
+	return p, true, nil
+}
+
+// ParseHostProfileRef parses "host:@name", splitting on the last colon. ok is
+// false, with no error, when s has no colon followed by "@".
+func ParseHostProfileRef(s string) (h Host, p Profile, ok bool, err error) {
+	i := strings.LastIndex(s, ":")
+	if i < 0 || !strings.HasPrefix(s[i+1:], "@") {
+		return "", "", false, nil
+	}
+	h = Host(s[:i])
+	if err := h.Validate(); err != nil {
+		return "", "", true, fmt.Errorf("reference %q: %w", s, err)
+	}
+	p = Profile(s[i+2:])
+	if err := p.Validate(); err != nil {
+		return "", "", true, fmt.Errorf("reference %q: %w", s, err)
+	}
+	return h, p, true, nil
+}
+
 // Key identifies a forward: a remote port on a host.
 type Key struct {
 	Host   Host

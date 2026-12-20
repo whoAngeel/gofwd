@@ -102,6 +102,27 @@ func (t theme) renderScan(w io.Writer, rows []scanRow) error {
 	return nil
 }
 
+// profileRow is one line of the profile ls table.
+type profileRow struct {
+	host, name, ports string
+}
+
+func (t theme) renderProfiles(w io.Writer, rows []profileRow) error {
+	tbl := t.newTable([]string{"HOST", "PROFILE", "PORTS"}, func(row, col int) lipgloss.Style {
+		if col == 1 {
+			return t.cell.Inherit(t.alias)
+		}
+		return t.cell
+	})
+	for _, r := range rows {
+		tbl.Row(r.host, r.name, r.ports)
+	}
+	if _, err := lipgloss.Fprintln(w, tbl.String()); err != nil {
+		return fmt.Errorf("writing profile output: %w", err)
+	}
+	return nil
+}
+
 // tunnelRow is one line of the up/ls tables.
 type tunnelRow struct {
 	alias, host, ports, status, url string

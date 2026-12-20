@@ -53,6 +53,10 @@ func run() error {
 		Restore: app.NewRestore(store, sshClient, prober),
 		Alias:   app.NewAlias(store),
 		Forget:  app.NewForget(store, sshClient),
+
+		ProfileSave:   app.NewProfileSave(store, prober),
+		ProfileList:   app.NewProfileList(store),
+		ProfileRemove: app.NewProfileRemove(store),
 	}
 
 	return fang.Execute(

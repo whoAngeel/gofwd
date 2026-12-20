@@ -50,6 +50,10 @@ type Deps struct {
 	Restore Restorer
 	Alias   Aliaser
 	Forget  Forgetter
+
+	ProfileSave   ProfileSaver
+	ProfileList   ProfileLister
+	ProfileRemove ProfileRemover
 }
 
 func localURL(p forwarding.Port) string {
@@ -68,6 +72,7 @@ func NewRoot(d Deps) *cobra.Command {
 	root.AddCommand(
 		newScanCmd(d.Scan, th), newUpCmd(d.Up, d.Open, th), newLsCmd(d.List, th), newDownCmd(d.Down, th),
 		newRestoreCmd(d.Restore, th), newAliasCmd(d.Alias, th), newForgetCmd(d.Forget, th),
+		newProfileCmd(d, th),
 	)
 	return root
 }
@@ -128,14 +133,16 @@ func newScanCmd(sc Scanner, th theme) *cobra.Command {
 func newUpCmd(up Upper, op Opener, th theme) *cobra.Command {
 	var open bool
 	cmd := &cobra.Command{
-		Use:   "up <host> <port|alias|port=alias>...",
+		Use:   "up <host> <port|alias|port=alias|@profile>...",
 		Short: "Open forwards to remote ports",
 		Long: `Open forwards from local ports to remote ports on <host>.
 
-Each target is a remote port, an alias saved earlier, or port=alias to
-open a port and name it. The local port is the same as the remote one when
-free, otherwise a stable alternative that is remembered for next time.`,
-		Example: "  gofwd up devvm 8080 5432=db api\n  gofwd up devvm 3000 --open",
+Each target is a remote port, an alias saved earlier, port=alias to
+open a port and name it, or @profile to open every port of a saved
+profile (see "gofwd profile"). The local port is the same as the remote
+one when free, otherwise a stable alternative that is remembered for next
+time.`,
+		Example: "  gofwd up devvm 8080 5432=db api\n  gofwd up devvm 3000 --open\n  gofwd up devvm @app\n  gofwd up devvm @app 9000",
 		Args:    cobra.MinimumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			host := forwarding.Host(args[0])
@@ -222,16 +229,20 @@ func newLsCmd(l Lister, th theme) *cobra.Command {
 func newDownCmd(dn Downer, th theme) *cobra.Command {
 	var all bool
 	cmd := &cobra.Command{
-		Use:   "down [alias|host:alias|host:port...]",
+		Use:   "down [alias|host:alias|host:port|@profile|host:@profile...]",
 		Short: "Close forwards",
-		Long: `Close forwards by alias, host:alias or host:port, or every active
-forward with --all.
+		Long: `Close forwards by alias, host:alias, host:port, @profile or
+host:@profile, or every active forward with --all.
 
 Aliases are unique per host. If an alias exists on several hosts, use
-host:alias to say which one to close.`,
+host:alias to say which one to close. A profile closes those of its
+ports that are active; if the same profile name exists on several hosts,
+use host:@profile.`,
 		Example: `  gofwd down db
   gofwd down devvm:db
   gofwd down devvm:8080
+  gofwd down @app
+  gofwd down devvm:@app
   gofwd down --all`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			switch {

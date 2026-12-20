@@ -119,6 +119,30 @@ web    devvm   3000 → 13000    up      http://localhost:13000
 
 Aliases are lowercase letters, digits, `-` and `_` (1–32 characters, starting with a letter or digit). They are unique per host. `gofwd down` accepts `alias`, `host:alias` or `host:port`; if the same alias exists on several hosts, use `host:alias` to say which one.
 
+### Profiles
+
+A profile is a named set of remote ports on a host, so you can open or close a whole stack at once. Profiles store remote ports only; local ports and aliases stay in the saved forwards (a port that was never forwarded gets its local port when you run `up`).
+
+```sh
+# Save a profile (nothing is opened yet)
+gofwd profile save devvm app 8080=web 5432=db 6379=redis 3000=api
+
+# List profiles
+gofwd profile ls
+
+# Open every port of the profile, optionally with extra targets
+gofwd up devvm @app
+gofwd up devvm @app 9000
+
+# Close the profile's active forwards (use devvm:@app if several hosts have "app")
+gofwd down @app
+
+# Remove the profile (saved forwards and aliases are kept)
+gofwd profile rm devvm app
+```
+
+> **Note:** the state file is now version 2 (it gained a `profiles` section). gofwd v0.4 and older cannot read it, so upgrade gofwd on every machine that shares the file.
+
 ## How it works
 
 `gofwd` drives your system `ssh` binary. For each host it starts one master connection (`-M`, with `ControlMaster`/`ControlPersist`) and adds or removes forwards on it with `ssh -O forward` and `ssh -O cancel`. `ssh -O check` tells whether the master is alive, and `ssh -O exit` shuts it down.
@@ -129,12 +153,15 @@ State is kept in `$XDG_STATE_HOME/gofwd/state.json` (falling back to `~/.local/s
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "mappings": {
     "devvm:5432": { "local": 5432, "alias": "db" },
     "devvm:3000": { "local": 13000, "alias": "web" }
   },
-  "active": ["devvm:5432", "devvm:3000"]
+  "active": ["devvm:5432", "devvm:3000"],
+  "profiles": {
+    "devvm": { "app": [3000, 5432] }
+  }
 }
 ```
 
