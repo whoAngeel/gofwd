@@ -61,6 +61,7 @@ func run() error {
 		TUI: func(ctx context.Context, watch bool) error {
 			return runTUI(ctx, statePath, store, prober, watch)
 		},
+		IsTerminal: func() bool { return isTerminal(os.Stdin) && isTerminal(os.Stdout) },
 	}
 
 	return fang.Execute(
@@ -69,6 +70,12 @@ func run() error {
 		fang.WithVersion(version()),
 		fang.WithNotifySignal(os.Interrupt, syscall.SIGTERM),
 	)
+}
+
+// isTerminal reports whether f is a character device (a terminal).
+func isTerminal(f *os.File) bool {
+	fi, err := f.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
 }
 
 // buildVersion is set at link time by GoReleaser (-X main.buildVersion=...).

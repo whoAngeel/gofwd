@@ -58,6 +58,11 @@ type Deps struct {
 	// TUI runs the interactive terminal UI; watch starts it with auto-restore
 	// on. When nil, the tui command is not registered.
 	TUI func(ctx context.Context, watch bool) error
+
+	// IsTerminal reports whether stdin and stdout are terminals. When it is
+	// true, bare "gofwd" opens the TUI; otherwise it prints help. Nil means
+	// not a terminal.
+	IsTerminal func() bool
 }
 
 func localURL(p forwarding.Port) string {
@@ -71,6 +76,14 @@ func NewRoot(d Deps) *cobra.Command {
 		Short:         "Named, stable SSH tunnels to your remote dev VM",
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		// Args stays nil on purpose: cobra's legacy check rejects unknown
+		// subcommands on a root that has subcommands, even with a RunE.
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if d.TUI != nil && d.IsTerminal != nil && d.IsTerminal() {
+				return d.TUI(cmd.Context(), true)
+			}
+			return cmd.Help()
+		},
 	}
 	th := newTheme()
 	root.AddCommand(

@@ -23,6 +23,7 @@ const (
 const (
 	filterPlaceholder = "/ Filter forwards…"
 	idleStatus        = "Ready."
+	restoringStatus   = "Restoring tunnels…"
 )
 
 type mode int
@@ -114,6 +115,11 @@ func New(ctx context.Context, d Deps) Model {
 		width:      defaultWidth,
 		height:     defaultHeight,
 	}
+	if m.watch {
+		// Init runs one restore right away, before the first tick.
+		m.restoring = true
+		m.setStatus(restoringStatus)
+	}
 	m.scan = newScanState(st)
 	m.aliasDlg = aliasDialog{input: newPromptInput(st, "alias")}
 	m.saveDlg = saveDialog{input: newPromptInput(st, "profile name")}
@@ -121,12 +127,13 @@ func New(ctx context.Context, d Deps) Model {
 	return m
 }
 
-// Init lists the tunnels and starts the refresh ticker, and the auto-restore
-// ticker when it starts on.
+// Init lists the tunnels and starts the refresh ticker. When auto-restore
+// starts on, it also runs one restore immediately (New marked it in flight)
+// and starts the auto-restore ticker.
 func (m Model) Init() tea.Cmd {
 	cmds := []tea.Cmd{m.listCmd(), tickCmd()}
 	if m.watch {
-		cmds = append(cmds, m.watchTickCmd())
+		cmds = append(cmds, m.autoRestoreCmd(), m.watchTickCmd())
 	}
 	return tea.Batch(cmds...)
 }
@@ -194,6 +201,9 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 			m.setStatus(text)
 		}
 		if msg.err == nil && text == "" {
+			if m.status == restoringStatus {
+				m.status = "" // the startup pass found nothing to restore
+			}
 			return m, nil // nothing was restored: stay silent
 		}
 		m.refreshErr = false
@@ -341,7 +351,11 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 			return m, nil
 		}
 		m.setStatus("Auto-restore on")
-		return m, m.watchTickCmd()
+		if m.restoring {
+			return m, m.watchTickCmd()
+		}
+		m.restoring = true
+		return m, tea.Batch(m.autoRestoreCmd(), m.watchTickCmd())
 	case key.Matches(msg, m.keys.Restore):
 		if m.restoring {
 			m.setStatus("Restore already in progress")
