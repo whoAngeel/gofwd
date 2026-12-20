@@ -400,8 +400,15 @@ func TestAutoRestoreTick(t *testing.T) {
 		t.Errorf("in flight: message = %T, want watchTickMsg", msgs[0])
 	}
 
+	// Turning watch on starts an immediate restore, so the model is busy.
+	if !m.restoring {
+		t.Fatal("w on: restoring flag not set")
+	}
+
 	// On and idle: one restore, then the next tick.
-	next, cmd := step(t, m, watchTickMsg{gen: m.watchGen})
+	idle := m
+	idle.restoring = false
+	next, cmd := step(t, idle, watchTickMsg{gen: idle.watchGen})
 	if !next.restoring {
 		t.Error("restoring flag not set")
 	}
